@@ -1,0 +1,294 @@
+function model = lmTrainNetwork(datasetdir, outdir, varargin)
+%LMTRAINNETWORK Train the landmark heatmap network on a dataset of volumes.
+%
+%   MODEL = LMTRAINNETWORK(DATASETDIR, OUTDIR) trains the network of
+%   LMBUILDNETWORK on the training volumes written by LMBUILDDATASET and saves
+%   the result as OUTDIR/landmark_net.mat (variable 'model'). MODEL.net is the
+%   dlnetwork; LMDETECTLANDMARKS applies it.
+%
+%   What it learns
+%     For every voxel, the probability that a user would put a landmark
+%     there. The positives are the user landmarks after they have been moved
+%     onto the nearest edge (LMSNAPTOEDGE); landmarks with no edge in reach
+%     are neither positives nor negatives.
+%
+%   How the labels are used
+%     User landmarks are a small sample of the places that would make a good
+%     landmark, so most "negatives" in a volume are simply unlabelled. Three
+%     things keep the network from learning to be silent:
+%       - the target around a landmark is a Gaussian a few voxels wide, not a
+%         single voxel: a click stands for the piece of edge it was placed
+%         on, and its neighbours are as good a landmark as it is. Positives
+%         are up-weighted against the far more numerous negatives;
+%       - places where other users put a landmark (the 'ignore' points of
+%         LMBUILDDATASET) do not count as negatives;
+%       - the atlas volumes carry the landmarks of all users at once, so
+%         there the labels are close to complete.
+%
+%   Augmentation, applied to every patch
+%     geometry   random axis order and flips (the network is not told how a
+%                sample is oriented), a rotation of up to 'MaxRotation'
+%                degrees about a random axis, an overall zoom and a small
+%                independent stretch per axis. Landmarks go through the same
+%                transform exactly.
+%     intensity  gain, gamma, a smooth multiplicative shading field, additive
+%                noise and, for a quarter of the patches, a slight blur.
+%
+%   Name-value options
+%     'PatchSize'     patch edge in voxels, divisible by 8 (default 96)
+%     'BatchSize'     patches per iteration (default 3)
+%     'Iterations'    training iterations (default 8000)
+%     'LearnRate'     peak learning rate; 200 warm-up iterations, then a
+%                     cosine decay to 1% of the peak (default 1e-3)
+%     'BaseFilters'   width of the network (default 24)
+%     'Sigma'         width of the target Gaussian, voxels (default 2.5)
+%     'PosWeight'     weight of the positive term of the loss (default 30)
+%     'IgnoreRadius'  voxels; [brain cord] (default [6 4])
+%     'PosFraction'   fraction of patches centred near a landmark, the rest
+%                     are centred on random tissue (default 0.6)
+%     'KindWeights'   how often each kind of volume is drawn:
+%                     [brain brainatlas cord cordatlas] (default [.6 .22 .13 .05])
+%     'MaxRotation'   degrees (default 25)
+%     'ZoomRange'     [min max] zoom (default [0.8 1.25])
+%     'ValEvery'      iterations between validation passes (default 250)
+%     'Seed'          random seed (default 1)
+%     'Resume'        continue from OUTDIR/checkpoint.mat if present (default true)
+%
+%   See also LMBUILDDATASET, LMBUILDNETWORK, LMMAKEPATCH, LMDETECTLANDMARKS.
+
+ip = inputParser;
+addParameter(ip, 'PatchSize', 96, @(x) isscalar(x) && mod(x, 8) == 0);
+addParameter(ip, 'BatchSize', 3, @(x) isscalar(x) && x >= 1);
+addParameter(ip, 'Iterations', 8000, @(x) isscalar(x) && x >= 1);
+addParameter(ip, 'LearnRate', 1e-3, @(x) isscalar(x) && x > 0);
+addParameter(ip, 'BaseFilters', 24, @isscalar);
+addParameter(ip, 'Sigma', 2.5, @isscalar);
+addParameter(ip, 'PosWeight', 30, @(x) isscalar(x) && x > 0);
+addParameter(ip, 'IgnoreRadius', [6 4], @(x) numel(x) == 2);
+addParameter(ip, 'PosFraction', 0.6, @isscalar);
+addParameter(ip, 'KindWeights', [0.6 0.22 0.13 0.05], @(x) numel(x) == 4);
+addParameter(ip, 'MaxRotation', 25, @isscalar);
+addParameter(ip, 'ZoomRange', [0.8 1.25], @(x) numel(x) == 2);
+addParameter(ip, 'ValEvery', 250, @isscalar);
+addParameter(ip, 'Seed', 1, @isscalar);
+addParameter(ip, 'Resume', true, @(x) islogical(x) || isscalar(x));
+parse(ip, varargin{:});
+opt = ip.Results;
+
+if ~exist(outdir, 'dir')
+    mkdir(outdir);
+end
+P     = opt.PatchSize;
+kinds = {'brain', 'brainatlas', 'cord', 'cordatlas'};
+%==========================================================================
+% data in memory
+L     = load(fullfile(datasetdir, 'index.mat'));
+index = L.index;
+fprintf('Loading training volumes... '); tic;
+itrain = find(strcmp(index.split, 'train'));
+ival   = find(strcmp(index.split, 'val'));
+Dtrain = loadVolumes(index(itrain, :), opt);
+Dval   = loadVolumes(index(ival, :), opt);
+fprintf('%d training, %d validation volumes, %.0f s.\n', numel(Dtrain), numel(Dval), toc);
+
+kindid  = cellfun(@(k) find(strcmp(kinds, k)), {Dtrain.kind});
+kw      = opt.KindWeights(:)';
+kw(~ismember(1:4, kindid)) = 0;
+kw      = kw / sum(kw);
+%==========================================================================
+% fixed validation patches: plain crops, half on landmarks, half on tissue
+rs     = RandStream('mt19937ar', 'Seed', 12345);
+nvalp  = 6 * numel(Dval);
+valset = cell(nvalp, 1);
+for k = 1:nvalp
+    D   = Dval(mod(k - 1, numel(Dval)) + 1);
+    ctr = pickCentre(D, P, mod(k, 2) == 0, rs);
+    ctr = round(ctr) + 0.5;              % even patch: this centre samples voxels exactly
+    [X, T, W] = lmMakePatch(D, ctr, eye(3), P, 'Sigma', opt.Sigma, 'IgnoreRadius', D.ignradius);
+    valset{k} = {gather(X), gather(T), gather(W)};
+end
+%==========================================================================
+net   = lmBuildNetwork('BaseFilters', opt.BaseFilters);
+avgG  = []; avgSqG = [];
+it0   = 0;
+log   = struct('iter', [], 'loss', [], 'valiter', [], 'valloss', [], 'lr', []);
+ckpt  = fullfile(outdir, 'checkpoint.mat');
+if opt.Resume && exist(ckpt, 'file')
+    C = load(ckpt);
+    net = C.net; avgG = C.avgG; avgSqG = C.avgSqG; it0 = C.iter; log = C.log;
+    fprintf('Resuming from iteration %d.\n', it0);
+end
+rs = RandStream('mt19937ar', 'Seed', opt.Seed + it0);
+gpurng(opt.Seed + it0);
+%==========================================================================
+fprintf('Training for %d iterations, patch %d, batch %d.\n', opt.Iterations, P, opt.BatchSize);
+tstart  = tic;
+runloss = NaN;
+for it = it0 + 1:opt.Iterations
+    X = zeros(P, P, P, 1, opt.BatchSize, 'single', 'gpuArray');
+    T = X; W = X;
+    for b = 1:opt.BatchSize
+        kk  = find(rand(rs) <= cumsum(kw), 1);
+        cand = find(kindid == kk);
+        D   = Dtrain(cand(randi(rs, numel(cand))));
+        ctr = pickCentre(D, P, rand(rs) < opt.PosFraction, rs);
+        A   = randomAffine(rs, opt);
+        [x, t, w] = lmMakePatch(D, ctr, A, P, 'Sigma', opt.Sigma, 'IgnoreRadius', D.ignradius);
+        X(:, :, :, 1, b) = augmentIntensity(x, rs);
+        T(:, :, :, 1, b) = t;
+        W(:, :, :, 1, b) = w;
+    end
+    lr = learnRate(it, opt);
+    [loss, grad] = dlfeval(@modelLoss, net, dlarray(X, 'SSSCB'), T, W, opt.PosWeight);
+    grad = clipGradients(grad, 5);
+    [net, avgG, avgSqG] = adamupdate(net, grad, avgG, avgSqG, it, lr);
+
+    loss = double(gather(extractdata(loss)));
+    if isnan(runloss), runloss = loss; else, runloss = 0.98 * runloss + 0.02 * loss; end
+    log.iter(end+1) = it; log.loss(end+1) = loss; log.lr(end+1) = lr;
+
+    if mod(it, opt.ValEvery) == 0 || it == opt.Iterations
+        vl = 0;
+        for k = 1:nvalp
+            v  = valset{k};
+            vl = vl + double(gather(extractdata(valLoss(net, ...
+                dlarray(gpuArray(v{1}), 'SSSCB'), gpuArray(v{2}), gpuArray(v{3}), opt.PosWeight))));
+        end
+        vl = vl / max(nvalp, 1);
+        log.valiter(end+1) = it; log.valloss(end+1) = vl;
+        el = toc(tstart);
+        fprintf('iter %5d  loss %.4f  val %.4f  lr %.2g  %.2f s/iter  ETA %.0f min\n', ...
+            it, runloss, vl, lr, el / (it - it0), el / (it - it0) * (opt.Iterations - it) / 60);
+    end
+    if mod(it, 500) == 0
+        iter = it; %#ok<NASGU>
+        save(ckpt, 'net', 'avgG', 'avgSqG', 'iter', 'log', '-v7.3');
+    end
+end
+%==========================================================================
+model          = struct();
+model.net      = net;
+model.trainopts = opt;
+model.log      = log;
+model.voxelsize_um = 20;
+model.split    = struct('train', {index.name(itrain)}, 'val', {index.name(ival)}, ...
+    'test', {index.name(strcmp(index.split, 'test'))});
+model.detect   = struct('Threshold', NaN, 'MinE', NaN, 'MinDist', 4);
+save(fullfile(outdir, 'landmark_net.mat'), 'model', '-v7.3');
+fprintf('Saved %s.\n', fullfile(outdir, 'landmark_net.mat'));
+end
+
+%==========================================================================
+function D = loadVolumes(tab, opt)
+D = struct('name', {}, 'kind', {}, 'xq', {}, 'pos', {}, 'ign', {}, 'ignradius', {}, 'tissueq', {});
+for ii = 1:height(tab)
+    S = load(tab.file{ii}, 'xq', 'snap', 'issnapped', 'pts', 'ignore');
+    d.name = tab.name{ii};
+    d.kind = tab.kind{ii};
+    d.xq   = S.xq;
+    d.pos  = S.snap(S.issnapped, :);
+    % landmarks with no edge in reach are left out of the loss altogether
+    d.ign  = [S.ignore; S.pts(~S.issnapped, :)];
+    if startsWith(d.kind, 'brain')
+        d.ignradius = opt.IgnoreRadius(1);
+    else
+        d.ignradius = opt.IgnoreRadius(2);
+    end
+    d.tissueq = lmNetInput(0.3, 'quantize');
+    D(end+1) = d; %#ok<AGROW>
+end
+end
+
+%--------------------------------------------------------------------------
+function ctr = pickCentre(D, P, onlandmark, rs)
+sz = size(D.xq);
+if onlandmark && ~isempty(D.pos)
+    k   = randi(rs, size(D.pos, 1));
+    ctr = D.pos(k, :) + (rand(rs, 1, 3) - 0.5) * (P / 2);
+    return
+end
+for tries = 1:200
+    c = [randi(rs, sz(2)) randi(rs, sz(1)) randi(rs, sz(3))];
+    if D.xq(c(2), c(1), c(3)) > D.tissueq
+        break
+    end
+end
+ctr = double(c);
+end
+
+%--------------------------------------------------------------------------
+function A = randomAffine(rs, opt)
+% signed axis permutation * rotation * scaling; maps patch offsets to volume offsets
+perm = randperm(rs, 3);
+Q    = zeros(3);
+for k = 1:3
+    Q(k, perm(k)) = 1 - 2 * (rand(rs) < 0.5);
+end
+ax  = randn(rs, 3, 1);  ax = ax / norm(ax);
+ang = deg2rad(opt.MaxRotation) * (2 * rand(rs) - 1);
+K   = [0 -ax(3) ax(2); ax(3) 0 -ax(1); -ax(2) ax(1) 0];
+R   = eye(3) + sin(ang) * K + (1 - cos(ang)) * (K * K);
+zoom = exp(log(opt.ZoomRange(1)) + rand(rs) * log(opt.ZoomRange(2) / opt.ZoomRange(1)));
+S   = diag(zoom * exp(0.06 * randn(rs, 1, 3)));
+A   = Q * R * S;
+end
+
+%--------------------------------------------------------------------------
+function x = augmentIntensity(x, rs)
+P    = size(x, 1);
+gain = exp(log(0.7) + rand(rs) * log(1.4 / 0.7));
+gam  = exp(log(0.7) + rand(rs) * log(1.5 / 0.7));
+x    = gain * (x / 3).^gam * 3;
+% smooth shading
+coarse = single(exp(0.2 * randn(rs, 4, 4, 4)));
+x      = x .* gpuArray(imresize3(coarse, [P P P], 'cubic'));
+if rand(rs) < 0.25
+    x = imgaussfilt3(x, 0.5 + 0.7 * rand(rs));
+end
+x = x + (0.06 * rand(rs)) * randn(size(x), 'single', 'gpuArray');
+x = max(x, 0);
+end
+
+%--------------------------------------------------------------------------
+function lr = learnRate(it, opt)
+warm = 200;
+if it <= warm
+    lr = opt.LearnRate * it / warm;
+else
+    f  = (it - warm) / max(opt.Iterations - warm, 1);
+    lr = opt.LearnRate * (0.01 + 0.99 * 0.5 * (1 + cos(pi * f)));
+end
+end
+
+%--------------------------------------------------------------------------
+function [loss, grad] = modelLoss(net, X, T, W, wpos)
+Z    = forward(net, X);
+loss = heatmapLoss(Z, T, W, wpos);
+grad = dlgradient(loss, net.Learnables);
+end
+
+function loss = valLoss(net, X, T, W, wpos)
+loss = heatmapLoss(predict(net, X), T, W, wpos);
+end
+
+function loss = heatmapLoss(Z, T, W, wpos)
+% cross-entropy between the logits Z and the soft target T, per voxel:
+%   wpos * T * -log(p)  +  W * (1 - T) * -log(1 - p)
+% W is 0 where a voxel must not count as a negative.
+Z    = stripdims(Z);
+Z    = reshape(Z, size(T));
+sp   = max(Z, 0) + log(1 + exp(-abs(Z)));          % softplus(Z) = -log(1 - p)
+loss = mean(wpos * T .* (sp - Z) + W .* (1 - T) .* sp, 'all');
+end
+
+%--------------------------------------------------------------------------
+function grad = clipGradients(grad, maxnorm)
+n2 = 0;
+for k = 1:height(grad)
+    n2 = n2 + sum(grad.Value{k}.^2, 'all');
+end
+gn = sqrt(double(gather(extractdata(n2))));
+if gn > maxnorm
+    grad = dlupdate(@(g) g * (maxnorm / gn), grad);
+end
+end

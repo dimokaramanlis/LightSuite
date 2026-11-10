@@ -1,0 +1,136 @@
+function [X, T, W, npos] = lmMakePatch(D, ctr, A, P, varargin)
+%LMMAKEPATCH Cut one training patch, with its target heatmap, out of a volume.
+%
+%   [X, T, W, NPOS] = LMMAKEPATCH(D, CTR, A, P) resamples a patch from the
+%   volume D.xq (uint16, see LMNETINPUT) and renders the landmark target for
+%   it. P is the patch size: a scalar for a P x P x P cube (3D network), or
+%   [P1 P2] for a single P1 x P2 plane (2D network).
+%
+%   The patch is defined by its centre CTR = [x y z] in the volume and the
+%   3 x 3 matrix A, which maps an offset from the patch centre (in patch
+%   voxels, [x y z]) to an offset from CTR in the volume. A = eye(3) is a plain
+%   crop; rotations, flips, axis swaps and scalings go into A, so a plane can
+%   cut the volume at any angle. Voxels that fall outside the volume are 0,
+%   the background level. Because the landmarks are carried through the same
+%   matrix, the target is rendered directly in the patch at full sharpness -
+%   nothing about it is interpolated.
+%
+%   Inputs in D
+%     xq         the volume
+%     pos        K x 3 landmark positions [x y z], the positives
+%     ign        M x 3 positions that should not count as negatives
+%   Outputs
+%     X      patch, single (gpuArray if the GPU is in use), network input
+%     T      target: a Gaussian around each landmark, 1 at the voxel nearest
+%            to it. For a plane, a landmark slightly off the plane contributes
+%            the value its Gaussian has in the plane.
+%     W      weight of each voxel as a negative: 0 within 'IgnoreRadius' of a
+%            point in D.ign, 1 elsewhere
+%     NPOS   number of landmarks whose nearest voxel is inside the patch
+%
+%   Name-value options
+%     'Sigma'         width of the target Gaussian, patch voxels (default 2.5)
+%     'IgnoreRadius'  patch voxels (default 5)
+%     'UseGPU'        resample on the GPU (default true)
+%
+%   See also LMTRAINNETWORK.
+
+ip = inputParser;
+addParameter(ip, 'Sigma', 2.5, @(x) isscalar(x) && x > 0);
+addParameter(ip, 'IgnoreRadius', 5, @(x) isscalar(x) && x >= 0);
+addParameter(ip, 'UseGPU', true, @(x) islogical(x) || isscalar(x));
+parse(ip, varargin{:});
+opt = ip.Results;
+
+if isscalar(P)
+    Ps = [P P P];
+else
+    Ps = [P(1) P(2) 1];
+end
+sz  = size(D.xq);
+mid = (Ps + 1) / 2;                          % patch centre, [row col plane]
+midx = mid([2 1 3]);                         % the same as [x y z]
+Px   = Ps([2 1 3]);
+%--------------------------------------------------------------------------
+% where every patch voxel comes from, [x y z] in the volume
+[ir, ic, ip3] = ndgrid(single(1:Ps(1)) - mid(1), single(1:Ps(2)) - mid(2), single(1:Ps(3)) - mid(3));
+if opt.UseGPU
+    ir = gpuArray(ir); ic = gpuArray(ic); ip3 = gpuArray(ip3);
+end
+A   = single(A);
+sx  = ctr(1) + A(1,1) * ic + A(1,2) * ir + A(1,3) * ip3;
+sy  = ctr(2) + A(2,1) * ic + A(2,2) * ir + A(2,3) * ip3;
+sz3 = ctr(3) + A(3,1) * ic + A(3,2) * ir + A(3,3) * ip3;
+
+% the part of the volume that is needed
+ext = abs(double(A)) * ((Px(:) - 1) / 2);                  % half extent along x y z
+lo  = max(floor(ctr(:) - ext) - 1, 1);
+hi  = min(ceil(ctr(:) + ext) + 1, sz([2 1 3])');
+if any(hi - lo < 1)
+    X = zeros(Ps, 'single');
+    if opt.UseGPU, X = gpuArray(X); end
+else
+    crop = D.xq(lo(2):hi(2), lo(1):hi(1), lo(3):hi(3));
+    if opt.UseGPU
+        crop = gpuArray(crop);
+    end
+    crop = single(crop) * single(3 / 65535);
+    X = interpn(crop, sy - single(lo(2) - 1), sx - single(lo(1) - 1), sz3 - single(lo(3) - 1), 'linear', 0);
+    X = reshape(X, Ps);
+end
+%--------------------------------------------------------------------------
+% landmarks in patch coordinates: offset = A^-1 (p - ctr)
+Ainv = inv(double(A));
+T    = zeros(Ps, 'single');
+W    = ones(Ps, 'single');
+npos = 0;
+if ~isempty(D.ign) && opt.IgnoreRadius > 0
+    R = opt.IgnoreRadius;
+    q = (D.ign - ctr) * Ainv' + midx;
+    q = q(all(q > -R & q < Px + 1 + R, 2), :);
+    for k = 1:size(q, 1)
+        [rr, cc, pp] = window(q(k, :), R, Ps);
+        if isempty(rr), continue; end
+        [gr, gc, gp] = ndgrid(rr, cc, pp);
+        in = (gr - q(k, 2)).^2 + (gc - q(k, 1)).^2 + (gp - q(k, 3)).^2 <= R^2;
+        blk = W(rr, cc, pp);
+        blk(in) = 0;
+        W(rr, cc, pp) = blk;
+    end
+end
+if ~isempty(D.pos)
+    R = ceil(3 * opt.Sigma);
+    q = (D.pos - ctr) * Ainv' + midx;
+    q = q(all(q > -R & q < Px + 1 + R, 2), :);
+    for k = 1:size(q, 1)
+        [rr, cc, pp] = window(q(k, :), R, Ps);
+        if isempty(rr), continue; end
+        gr = exp(-(rr - q(k, 2)).^2 / (2 * opt.Sigma^2));
+        gc = exp(-(cc - q(k, 1)).^2 / (2 * opt.Sigma^2));
+        gp = exp(-(pp - q(k, 3)).^2 / (2 * opt.Sigma^2));
+        g  = single(gr(:) .* gc(:)' .* reshape(gp, 1, 1, []));
+        T(rr, cc, pp) = max(T(rr, cc, pp), g);
+    end
+    % the voxel nearest to each landmark is the positive
+    c  = round(q);
+    in = all(c >= 1 & c <= Px, 2);
+    c  = c(in, :);
+    T(sub2ind(Ps, c(:, 2), c(:, 1), c(:, 3))) = 1;
+    npos = size(unique(c, 'rows'), 1);
+end
+if opt.UseGPU
+    T = gpuArray(T);
+    W = gpuArray(W);
+end
+end
+
+%--------------------------------------------------------------------------
+function [rr, cc, pp] = window(q, R, Ps)
+% index ranges of the box of half-width R around q = [x y z], clipped to the patch
+rr = max(1, floor(q(2) - R)):min(Ps(1), ceil(q(2) + R));
+cc = max(1, floor(q(1) - R)):min(Ps(2), ceil(q(1) + R));
+pp = max(1, floor(q(3) - R)):min(Ps(3), ceil(q(3) + R));
+if isempty(rr) || isempty(cc) || isempty(pp)
+    rr = [];
+end
+end

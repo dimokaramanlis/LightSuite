@@ -1,0 +1,64 @@
+function [pts, H, edge] = lmDetectLandmarks(vol, model, varargin)
+%LMDETECTLANDMARKS Landmark point cloud of a 20 um volume.
+%
+%   PTS = LMDETECTLANDMARKS(VOL, MODEL) finds, in the 3D volume VOL, the
+%   places where a user would put a landmark for atlas registration, and
+%   returns them as a table (see LMEXTRACTPOINTS): columns x, y, z are 1-based
+%   voxel coordinates of VOL, [x y z] = [col row plane]; 'score' ranks the
+%   points; 'edge' is the local contrast.
+%
+%   VOL must be sampled at 20 um isotropic, the voxel size the network was
+%   trained at. It can be a registration volume of a brain or a (straightened)
+%   spinal cord, or an atlas template, in any orientation; raw grey levels are
+%   fine, the volume is normalized here. MODEL is the struct saved by
+%   LMTRAINNETWORK, or the path of its .mat file.
+%
+%   The points are the user's landmarks generalised: the network was trained
+%   on the landmarks users placed, and returns every place that looks like
+%   one, which is many more than a user would click. Every point lies on an
+%   intensity edge of VOL.
+%
+%   [PTS, H, EDGE] = ... also returns the heatmap and the edge map.
+%
+%   Name-value options (defaults come from MODEL.detect)
+%     'Threshold'  lowest score kept. Lower it for a denser cloud.
+%     'MinE'       weakest edge a point may sit on
+%     'MinDist'    smallest distance between two points, voxels
+%     'MaxPoints'  keep at most this many, best first
+%     'Verbose'    print progress (default true)
+%
+%   Example
+%     vol = readDownStack('sample_register_20um.tif');
+%     pts = lmDetectLandmarks(vol, 'landmark_net.mat');
+%     scatter3(pts.x, pts.y, pts.z, 4, pts.score, 'filled'); axis equal
+%
+%   See also LMTRAINNETWORK, LMPREDICTHEATMAP, LMEDGEMAP, LMEXTRACTPOINTS.
+
+if ischar(model) || isstring(model)
+    L     = load(model, 'model');
+    model = L.model;
+end
+def = model.detect;
+ip  = inputParser;
+addParameter(ip, 'Threshold', def.Threshold, @(x) isscalar(x) && x >= 0);
+addParameter(ip, 'MinE', def.MinE, @(x) isscalar(x) && x >= 0);
+addParameter(ip, 'MinDist', def.MinDist, @(x) isscalar(x) && x >= 0);
+addParameter(ip, 'MaxPoints', Inf, @(x) isscalar(x) && x > 0);
+addParameter(ip, 'Verbose', true, @(x) islogical(x) || isscalar(x));
+parse(ip, varargin{:});
+opt = ip.Results;
+assert(~isnan(opt.Threshold) && ~isnan(opt.MinE), 'lmDetectLandmarks:notCalibrated', ...
+    'The model has no detection defaults yet; pass ''Threshold'' and ''MinE''.');
+assert(ndims(vol) == 3, 'lmDetectLandmarks:dims', 'VOL must be a 3D volume.');
+
+if opt.Verbose, fprintf('Normalizing and finding edges... '); tic; end
+x    = lmNormalizeVolume(vol);
+edge = lmEdgeMap(x);
+if opt.Verbose, fprintf('%.0f s.\nPredicting heatmap... ', toc); tic; end
+H    = lmPredictHeatmap(model.net, lmNetInput(x));
+clear x
+if opt.Verbose, fprintf('%.0f s.\n', toc); end
+pts  = lmExtractPoints(H, edge, 'Threshold', opt.Threshold, 'MinE', opt.MinE, ...
+    'MinDist', opt.MinDist, 'MaxPoints', opt.MaxPoints);
+if opt.Verbose, fprintf('%d landmarks.\n', height(pts)); end
+end
