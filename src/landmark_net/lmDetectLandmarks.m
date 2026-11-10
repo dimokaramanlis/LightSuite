@@ -5,33 +5,46 @@ function [pts, H, edge] = lmDetectLandmarks(vol, model, varargin)
 %   places where a user would put a landmark for atlas registration, and
 %   returns them as a table (see LMEXTRACTPOINTS): columns x, y, z are 1-based
 %   voxel coordinates of VOL, [x y z] = [col row plane]; 'score' ranks the
-%   points; 'edge' is the local contrast.
+%   points; 'edge' is the local contrast. The cloud is meant as input for
+%   point-based registration: run on the atlas template it gives the matching
+%   atlas cloud.
 %
-%   VOL must be sampled at 20 um isotropic, the voxel size the network was
+%   PTS = LMDETECTLANDMARKS(IMG, MODEL) does the same for a 2D image, a
+%   section or one plane of a volume. The table then has x, y, score, edge,
+%   nx, ny.
+%
+%   The input must be sampled at 20 um, the voxel size the network was
 %   trained at. It can be a registration volume of a brain or a (straightened)
-%   spinal cord, or an atlas template; raw grey levels are fine, the volume is
+%   spinal cord, or an atlas template; raw grey levels are fine, it is
 %   normalized here. MODEL is the struct saved by LMTRAINNETWORK, or the path
 %   of its .mat file.
 %
-%   The network was trained on volumes oriented like the atlas, so it has to
-%   be told how VOL is oriented: pass 'Orientation', the vector LightSuite
-%   keeps for every sample (brain_orientation.txt, how_to_perm in
-%   transform_params.mat; see LMORIENT). The sample does not have to be
-%   straight - training covered tilts of up to about 35 degrees - but its axes
-%   must be in atlas order and direction. The points are returned in the
-%   coordinates of VOL as it was passed in, not of the reoriented volume.
+%   How it works
+%     1. The network (LMBUILDNETWORK) is two-dimensional, because landmarks
+%        are placed on slices. It turns a slice into a map of how likely a
+%        user is to put a landmark at each pixel. A volume is sliced along
+%        each of its three dimensions and the three predictions of every
+%        voxel are averaged (LMPREDICTHEATMAP).
+%     2. The points are then taken where that map is high AND the volume has
+%        an intensity edge (LMEDGEMAP), thinned so that no two are closer
+%        than 'MinDist' (LMEXTRACTPOINTS). The network decides which
+%        structures are landmarks, the edge map where exactly the points go,
+%        so every point sits on an edge of the data itself.
+%   The result is the user's landmarks generalised: every place that looks
+%   like one, which is many more than a user would click, and includes the
+%   places a user did click.
 %
-%   The points are the user's landmarks generalised: the network was trained
-%   on the landmarks users placed, and returns every place that looks like
-%   one, which is many more than a user would click. Every point lies on an
-%   intensity edge of VOL.
-%
-%   VOL can also be a 2D image at 20 um per pixel (a section, or a plane of a
-%   volume). The same 3D network is applied to it: the image is repeated
-%   along the missing dimension (see LMPREDICTHEATMAP), which works for a
-%   network trained with 'ExtrudeFraction' > 0 in LMTRAINNETWORK. The table
-%   then has x, y, score, edge, nx, ny. 'Normal' says which kind of section
-%   the image is.
+%   Orientation
+%     The network was trained on slices of volumes oriented like the atlas.
+%     For a volume, pass 'Orientation', the vector LightSuite keeps for every
+%     sample (brain_orientation.txt, how_to_perm in transform_params.mat; see
+%     LMORIENT). The sample does not have to be straight - training covered
+%     tilts of about 25 degrees - but its axes must be in atlas order and
+%     direction. The points are returned in the coordinates of VOL as it was
+%     passed in. An image must be laid out like a slice of an atlas-oriented
+%     volume: coronal with rows dorsoventral and columns mediolateral,
+%     horizontal with rows anteroposterior and columns mediolateral, or
+%     sagittal with rows anteroposterior and columns dorsoventral.
 %
 %   [PTS, H, EDGE] = ... also returns the heatmap and the edge map.
 %
@@ -42,10 +55,8 @@ function [pts, H, edge] = lmDetectLandmarks(vol, model, varargin)
 %     'MaxPoints'  keep at most this many, best first
 %     'Orientation' volumes: orientation vector of VOL (default [1 2 3], VOL
 %                  is already in atlas orientation)
-%     'Normal'     images: 1 coronal (rows dorsoventral, columns mediolateral;
-%                  default), 2 horizontal (rows anteroposterior, columns
-%                  mediolateral), 3 sagittal (rows anteroposterior, columns
-%                  dorsoventral)
+%     'Fusion'     volumes: how the three slice directions are combined,
+%                  'mean' (default), 'max' or 'geomean' (LMPREDICTHEATMAP)
 %     'Verbose'    print progress (default true)
 %
 %   Example
@@ -66,7 +77,7 @@ addParameter(ip, 'MinE', def.MinE, @(x) isscalar(x) && x >= 0);
 addParameter(ip, 'MinDist', def.MinDist, @(x) isscalar(x) && x >= 0);
 addParameter(ip, 'MaxPoints', Inf, @(x) isscalar(x) && x > 0);
 addParameter(ip, 'Orientation', [1 2 3], @(x) numel(x) == 3);
-addParameter(ip, 'Normal', 1, @(x) isscalar(x) && ismember(x, 1:3));
+addParameter(ip, 'Fusion', 'mean', @(x) any(strcmp(x, {'mean', 'max', 'geomean'})));
 addParameter(ip, 'Verbose', true, @(x) islogical(x) || isscalar(x));
 parse(ip, varargin{:});
 opt = ip.Results;
@@ -79,15 +90,11 @@ if opt.Verbose, fprintf('Normalizing and finding edges... '); tic; end
 x    = lmNormalizeVolume(vol);
 edge = lmEdgeMap(x);
 if opt.Verbose, fprintf('%.0f s.\nPredicting heatmap... ', toc); tic; end
-ds = 1;
-if isfield(model, 'downsample')
-    ds = model.downsample;
-end
 if ismatrix(vol)
-    H = lmPredictHeatmap(model.net, lmNetInput(x), 'Normal', opt.Normal, 'Downsample', ds);
+    H = lmPredictHeatmap(model.net, lmNetInput(x));
 else
     % predict in atlas orientation, then bring the heatmap back onto VOL
-    H = lmPredictHeatmap(model.net, lmOrient(lmNetInput(x), opt.Orientation), 'Downsample', ds);
+    H = lmPredictHeatmap(model.net, lmOrient(lmNetInput(x), opt.Orientation), 'Fusion', opt.Fusion);
     H = lmOrient(H, opt.Orientation, 'unvolume');
 end
 clear x
