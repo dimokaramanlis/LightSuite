@@ -53,7 +53,11 @@ permvec = [1 2 3];
 if isfield(S, 'permvec')
     permvec = S.permvec;
 end
-H    = lmOrient(lmPredictHeatmap(model.net, lmOrient(S.xq, permvec)), permvec, 'unvolume');
+ds = 1;
+if isfield(model, 'downsample')
+    ds = model.downsample;
+end
+H    = lmOrient(lmPredictHeatmap(model.net, lmOrient(S.xq, permvec), 'Downsample', ds), permvec, 'unvolume');
 tissue = x > 0.3;
 res  = struct('name', S.name, 'kind', S.kind, 'split', S.split);
 res.tissuemm3 = nnz(tissue) * 0.02^3;

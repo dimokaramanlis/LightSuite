@@ -12,18 +12,7 @@ function model = lmTrainNetwork(datasetdir, outdir, varargin)
 %     onto the nearest edge (LMSNAPTOEDGE); landmarks with no edge in reach
 %     are neither positives nor negatives.
 %
-%   How the labels are used
-%     User landmarks are a small sample of the places that would make a good
-%     landmark, so most "negatives" in a volume are simply unlabelled. Three
-%     things keep the network from learning to be silent:
-%       - the target around a landmark is a Gaussian a few voxels wide, not a
-%         single voxel: a click stands for the piece of edge it was placed
-%         on, and its neighbours are as good a landmark as it is. Positives
-%         are up-weighted against the far more numerous negatives;
-%       - places where other users put a landmark (the 'ignore' points of
-%         LMBUILDDATASET) do not count as negatives;
-%       - the atlas volumes carry the landmarks of all users at once, so
-%         there the labels are close to complete.
+%   How the labels are used%     One user's landmarks are a small sample of the places that make a good%     landmark: a brain gets a few hundred clicks, and the next user clicks%     the same structures at other points. Trained on a sample's own clicks%     alone, a network sees almost every good landmark site labelled as%     background and learns little beyond "edges". So the target is built%     from all users:%       - a sample's own landmarks are full positives, a Gaussian a few voxels%         wide around each (a click stands for the piece of edge it sits on);%       - the landmarks of all other users, carried into the sample through%         the atlas, form a density underneath (see 'WeakAmplitude'). Where%         many users mark a structure the target is high, where one did it%         is low. This is what teaches the network which structures count;%       - on the atlas volumes that density is known exactly and is the%         whole target;%       - right around other users' landmarks nothing counts as a negative.
 %
 %   Augmentation, applied to every patch
 %     geometry   every patch is cut in atlas orientation, using the rotation
@@ -46,15 +35,24 @@ function model = lmTrainNetwork(datasetdir, outdir, varargin)
 %                volumes and images.
 %
 %   Name-value options
-%     'PatchSize'     patch edge in voxels, divisible by 8 (default 96)
+%     'Downsample'    the network works on volumes reduced by this factor
+%                     (default 2: 40 um voxels from 20 um volumes). Which
+%                     structures are landmarks is a coarse property; a coarser
+%                     grid gives every patch more anatomy and makes a pass
+%                     over the data 8 times cheaper. The precision of the
+%                     final points does not come from the network but from
+%                     the edge map (LMEXTRACTPOINTS), which stays at 20 um.
+%                     All sizes below are in network voxels.
+%     'PatchSize'     patch edge in voxels, divisible by 16 (default 96)
 %     'BatchSize'     patches per iteration (default 3)
 %     'Iterations'    training iterations (default 8000)
 %     'LearnRate'     peak learning rate; 200 warm-up iterations, then a
 %                     cosine decay to 1% of the peak (default 1e-3)
 %     'BaseFilters'   width of the network (default 24)
-%     'Sigma'         width of the target Gaussian, voxels (default 2.5)
-%     'PosWeight'     weight of the positive term of the loss (default 30)
-%     'IgnoreRadius'  voxels; [brain cord] (default [6 4])
+%     'Sigma'         width of the Gaussian around a sample's own landmarks
+%                     (default 1.5)
+%     'PosWeight'     weight of the positive term of the loss (default 3)
+%     'IgnoreRadius'  [brain cord] (default [3 2])
 %     'PosFraction'   fraction of patches centred near a landmark, the rest
 %                     are centred on random tissue (default 0.6)
 %     'KindWeights'   how often each kind of volume is drawn:
@@ -67,12 +65,17 @@ function model = lmTrainNetwork(datasetdir, outdir, varargin)
 %     'ZoomRange'     [min max] zoom (default [0.8 1.25])
 %     'ValEvery'      iterations between validation passes (default 250)
 %     'Seed'          random seed (default 1)
-%     'WeakAmplitude' peak of the weak positives: the landmarks of OTHER users,
-%                     carried into the sample through the atlas (the 'ignore'
-%                     points of LMBUILDDATASET), rendered into the target as
-%                     low, broad Gaussians. 0 (default) leaves them as places
-%                     that merely do not count as negatives.
-%     'WeakSigma'     width of those Gaussians, voxels (default 4.5)
+%     'WeakAmplitude' what one landmark of ANOTHER user adds to the target of
+%                     a sample (default 0.1). Those landmarks are carried into
+%                     the sample through the atlas (the 'ignore' points of
+%                     LMBUILDDATASET) and rendered as a density: Gaussians of
+%                     this height, summed and capped at 1, so the target
+%                     says how many users mark a place. On the atlases, where
+%                     all users' landmarks are known exactly, this density is
+%                     the whole target. 0 switches it off: other users'
+%                     landmarks then merely do not count as negatives.
+%     'WeakSigma'     width of those Gaussians, network voxels (default 2.5,
+%                     about the accuracy of carrying a landmark over)
 %     'Resume'        continue from OUTDIR/checkpoint.mat if present (default true)
 %     'ExtrudeFraction' fraction of patches that are an extruded plane, see
 %                     above (default 0: volumes only)
@@ -80,14 +83,15 @@ function model = lmTrainNetwork(datasetdir, outdir, varargin)
 %   See also LMBUILDDATASET, LMBUILDNETWORK, LMMAKEPATCH, LMDETECTLANDMARKS.
 
 ip = inputParser;
-addParameter(ip, 'PatchSize', 96, @(x) isscalar(x) && mod(x, 8) == 0);
+addParameter(ip, 'Downsample', 2, @(x) isscalar(x) && x >= 1 && x == round(x));
+addParameter(ip, 'PatchSize', 96, @(x) isscalar(x) && mod(x, 16) == 0);
 addParameter(ip, 'BatchSize', 3, @(x) isscalar(x) && x >= 1);
 addParameter(ip, 'Iterations', 8000, @(x) isscalar(x) && x >= 1);
 addParameter(ip, 'LearnRate', 1e-3, @(x) isscalar(x) && x > 0);
 addParameter(ip, 'BaseFilters', 24, @isscalar);
-addParameter(ip, 'Sigma', 2.5, @isscalar);
-addParameter(ip, 'PosWeight', 30, @(x) isscalar(x) && x > 0);
-addParameter(ip, 'IgnoreRadius', [6 4], @(x) numel(x) == 2);
+addParameter(ip, 'Sigma', 1.5, @isscalar);
+addParameter(ip, 'PosWeight', 3, @(x) isscalar(x) && x > 0);
+addParameter(ip, 'IgnoreRadius', [3 2], @(x) numel(x) == 2);
 addParameter(ip, 'PosFraction', 0.6, @isscalar);
 addParameter(ip, 'KindWeights', [0.6 0.22 0.13 0.05], @(x) numel(x) == 4);
 addParameter(ip, 'MaxRotation', 35, @isscalar);
@@ -95,8 +99,8 @@ addParameter(ip, 'RandomOrientation', false, @(x) islogical(x) || isscalar(x));
 addParameter(ip, 'ZoomRange', [0.8 1.25], @(x) numel(x) == 2);
 addParameter(ip, 'ValEvery', 250, @isscalar);
 addParameter(ip, 'Seed', 1, @isscalar);
-addParameter(ip, 'WeakAmplitude', 0, @(x) isscalar(x) && x >= 0 && x <= 1);
-addParameter(ip, 'WeakSigma', 4.5, @(x) isscalar(x) && x > 0);
+addParameter(ip, 'WeakAmplitude', 0.1, @(x) isscalar(x) && x >= 0 && x <= 1);
+addParameter(ip, 'WeakSigma', 2.5, @(x) isscalar(x) && x > 0);
 addParameter(ip, 'Resume', true, @(x) islogical(x) || isscalar(x));
 addParameter(ip, 'ExtrudeFraction', 0, @(x) isscalar(x) && x >= 0 && x <= 1);
 parse(ip, varargin{:});
@@ -203,8 +207,8 @@ for it = it0 + 1:opt.Iterations
             it, runloss, vl, lr, el / (it - it0), el / (it - it0) * (opt.Iterations - it) / 60);
     end
     if mod(it, 500) == 0
-        iter = it; %#ok<NASGU>
-        save(ckpt, 'net', 'avgG', 'avgSqG', 'iter', 'log', '-v7.3');
+        iter = it; downsample = opt.Downsample; %#ok<NASGU>
+        save(ckpt, 'net', 'avgG', 'avgSqG', 'iter', 'log', 'downsample', '-v7.3');
     end
 end
 %==========================================================================
@@ -213,6 +217,7 @@ model.net      = net;
 model.trainopts = opt;
 model.log      = log;
 model.voxelsize_um = 20;
+model.downsample = opt.Downsample;
 model.split    = struct('train', {index.name(itrain)}, 'val', {index.name(ival)}, ...
     'test', {index.name(strcmp(index.split, 'test'))});
 model.detect   = struct('Threshold', NaN, 'MinE', NaN, 'MinDist', 4);
@@ -222,7 +227,7 @@ end
 
 %==========================================================================
 function D = loadVolumes(tab, opt)
-D = struct('name', {}, 'kind', {}, 'R0', {}, 'xq', {}, 'pos', {}, 'ign', {}, 'weak', {}, 'ignradius', {}, 'tissueq', {});
+D = struct('name', {}, 'kind', {}, 'R0', {}, 'xq', {}, 'pos', {}, 'ign', {}, 'weak', {}, 'weaksigma', {}, 'weakscale', {}, 'centres', {}, 'ignradius', {}, 'tissueq', {});
 for ii = 1:height(tab)
     S = load(tab.file{ii}, 'xq', 'snap', 'issnapped', 'pts', 'ignore');
     d.name = tab.name{ii};
@@ -232,11 +237,25 @@ for ii = 1:height(tab)
         O    = load(tab.file{ii}, 'R0');
         d.R0 = O.R0;
     end
+    f      = opt.Downsample;
+    tonet  = @(p) (p - 0.5) / f + 0.5;   % 20 um voxels -> network voxels (imresize3 convention)
     d.xq   = S.xq;
-    d.pos  = S.snap(S.issnapped, :);
+    if f > 1
+        d.xq = imresize3(S.xq, 1 / f);
+    end
+    d.pos  = tonet(S.snap(S.issnapped, :));
     % landmarks with no edge in reach are left out of the loss altogether
-    d.ign  = [S.ignore; S.pts(~S.issnapped, :)];
-    d.weak = S.ignore;                  % other users' landmarks only
+    d.ign  = tonet([S.ignore; S.pts(~S.issnapped, :)]);
+    d.weak = tonet(S.ignore);           % other users' landmarks only
+    d.weaksigma = opt.WeakSigma;
+    d.weakscale = 1;
+    d.centres   = d.pos;                % where landmark-centred patches are drawn
+    if opt.WeakAmplitude > 0 && endsWith(d.kind, 'atlas')
+        % an atlas holds the landmarks of all users at their exact place:
+        % there the density is the whole target
+        d.weak      = d.pos;
+        d.pos       = zeros(0, 3);
+    end
     if startsWith(d.kind, 'brain')
         d.ignradius = opt.IgnoreRadius(1);
     else
@@ -250,9 +269,9 @@ end
 %--------------------------------------------------------------------------
 function ctr = pickCentre(D, P, onlandmark, rs)
 sz = size(D.xq);
-if onlandmark && ~isempty(D.pos)
-    k   = randi(rs, size(D.pos, 1));
-    ctr = D.pos(k, :) + (rand(rs, 1, 3) - 0.5) * (P / 2);
+if onlandmark && ~isempty(D.centres)
+    k   = randi(rs, size(D.centres, 1));
+    ctr = D.centres(k, :) + (rand(rs, 1, 3) - 0.5) * (P / 2);
     return
 end
 for tries = 1:200
@@ -268,10 +287,10 @@ end
 function ctr = pickPlaneCentre(D, P, A, onlandmark, rs)
 % centre of a plane patch: on a landmark it is offset within the plane only
 % (plus less than a voxel across it), so the plane passes through the landmark
-if onlandmark && ~isempty(D.pos)
-    k   = randi(rs, size(D.pos, 1));
+if onlandmark && ~isempty(D.centres)
+    k   = randi(rs, size(D.centres, 1));
     off = [(rand(rs, 1, 2) - 0.5) * (P / 2), rand(rs) - 0.5];     % patch [x y z]
-    ctr = D.pos(k, :) + off * A';
+    ctr = D.centres(k, :) + off * A';
 else
     ctr = pickCentre(D, P, false, rs);
 end

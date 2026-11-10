@@ -19,12 +19,15 @@ function [X, T, W, npos] = lmMakePatch(D, ctr, A, P, varargin)
 %     xq         the volume
 %     pos        K x 3 landmark positions [x y z], the positives
 %     ign        M x 3 positions that should not count as negatives
-%     weak       (optional) L x 3 weak positives: places that are probably
-%                landmarks but only known to a few voxels, e.g. other users'
-%                landmarks carried over through a registration
+%     weak       (optional) L x 3 weak positives: landmarks of many users
+%                pooled, each known only to a few voxels (e.g. carried over
+%                through a registration). They are rendered as a density.
+%     weaksigma  (optional) width of their Gaussians, overriding 'WeakSigma'
+%     weakscale  (optional) factor on 'WeakAmplitude' for this volume
 %   Outputs
 %     X      patch, single (gpuArray if the GPU is in use), network input
-%     T      target: a Gaussian around each landmark, 1 at the voxel nearest
+%     T      target in [0 1]: the density of D.weak, and on top of it a
+%            Gaussian around each landmark of D.pos, 1 at the voxel nearest
 %            to it. For a plane, a landmark slightly off the plane contributes
 %            the value its Gaussian has in the plane.
 %     W      weight of each voxel as a negative: 0 within 'IgnoreRadius' of a
@@ -34,8 +37,10 @@ function [X, T, W, npos] = lmMakePatch(D, ctr, A, P, varargin)
 %   Name-value options
 %     'Sigma'         width of the target Gaussian, patch voxels (default 2.5)
 %     'IgnoreRadius'  patch voxels (default 5)
-%     'WeakAmplitude' peak of the Gaussians rendered at D.weak (default 0: none)
-%     'WeakSigma'     their width, patch voxels (default 4.5)
+%     'WeakAmplitude' what one landmark of D.weak adds to the target at its
+%                     centre; the sum over landmarks is capped at 1 (default
+%                     0: none)
+%     'WeakSigma'     width of those Gaussians, patch voxels (default 4.5)
 %     'UseGPU'        resample on the GPU (default true)
 %
 %   See also LMTRAINNETWORK.
@@ -105,20 +110,30 @@ if ~isempty(D.ign) && opt.IgnoreRadius > 0
         W(rr, cc, pp) = blk;
     end
 end
-% weak positives: low, broad Gaussians where other users placed a landmark
+% weak positives: a density. Every landmark adds a Gaussian of height
+% WeakAmplitude, and the sum is capped at 1, so a place many users marked
+% counts fully and a place one user marked counts a little.
 if opt.WeakAmplitude > 0 && isfield(D, 'weak') && ~isempty(D.weak)
-    R = ceil(3 * opt.WeakSigma);
+    sw = opt.WeakSigma;
+    if isfield(D, 'weaksigma') && ~isempty(D.weaksigma)
+        sw = D.weaksigma;
+    end
+    amp = opt.WeakAmplitude;
+    if isfield(D, 'weakscale') && ~isempty(D.weakscale)
+        amp = amp * D.weakscale;
+    end
+    R = ceil(3 * sw);
     q = (D.weak - ctr) * Ainv' + midx;
     q = q(all(q > -R & q < Px + 1 + R, 2), :);
     for k = 1:size(q, 1)
         [rr, cc, pp] = window(q(k, :), R, Ps);
         if isempty(rr), continue; end
-        gr = exp(-(rr - q(k, 2)).^2 / (2 * opt.WeakSigma^2));
-        gc = exp(-(cc - q(k, 1)).^2 / (2 * opt.WeakSigma^2));
-        gp = exp(-(pp - q(k, 3)).^2 / (2 * opt.WeakSigma^2));
-        g  = single(opt.WeakAmplitude * (gr(:) .* gc(:)' .* reshape(gp, 1, 1, [])));
-        T(rr, cc, pp) = max(T(rr, cc, pp), g);
+        gr = exp(-(rr - q(k, 2)).^2 / (2 * sw^2));
+        gc = exp(-(cc - q(k, 1)).^2 / (2 * sw^2));
+        gp = exp(-(pp - q(k, 3)).^2 / (2 * sw^2));
+        T(rr, cc, pp) = T(rr, cc, pp) + single(amp * (gr(:) .* gc(:)' .* reshape(gp, 1, 1, [])));
     end
+    T = min(T, 1);
 end
 if ~isempty(D.pos)
     R = ceil(3 * opt.Sigma);

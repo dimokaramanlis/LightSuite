@@ -79,11 +79,15 @@ if opt.Verbose, fprintf('Normalizing and finding edges... '); tic; end
 x    = lmNormalizeVolume(vol);
 edge = lmEdgeMap(x);
 if opt.Verbose, fprintf('%.0f s.\nPredicting heatmap... ', toc); tic; end
+ds = 1;
+if isfield(model, 'downsample')
+    ds = model.downsample;
+end
 if ismatrix(vol)
-    H = lmPredictHeatmap(model.net, lmNetInput(x), 'Normal', opt.Normal);
+    H = lmPredictHeatmap(model.net, lmNetInput(x), 'Normal', opt.Normal, 'Downsample', ds);
 else
     % predict in atlas orientation, then bring the heatmap back onto VOL
-    H = lmPredictHeatmap(model.net, lmOrient(lmNetInput(x), opt.Orientation));
+    H = lmPredictHeatmap(model.net, lmOrient(lmNetInput(x), opt.Orientation), 'Downsample', ds);
     H = lmOrient(H, opt.Orientation, 'unvolume');
 end
 clear x
