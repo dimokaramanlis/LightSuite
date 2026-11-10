@@ -12,6 +12,9 @@ function pts = lmExtractPoints(H, edge, varargin)
 %     edge         edge strength there (relative contrast per voxel)
 %     nx, ny, nz   unit normal of the edge surface (the intensity gradient)
 %
+%   For a 2D image (H and EDGE from a 2D input) the table has x, y, score,
+%   edge, nx, ny.
+%
 %   A point is only ever placed on an edge voxel (EDGE.ridge with strength
 %   above 'MinE'). The heatmap decides WHICH edge voxels are landmarks; the
 %   edge map decides WHERE exactly they are. The heatmap of a network is
@@ -38,9 +41,10 @@ addParameter(ip, 'MaxPoints', Inf, @(x) isscalar(x) && x > 0);
 parse(ip, varargin{:});
 opt = ip.Results;
 
-sz = size(H);
-assert(isequal(sz, size(edge.E)), 'lmExtractPoints:size', ...
+assert(isequal(size(H), size(edge.E)), 'lmExtractPoints:size', ...
     'Heatmap and edge map must have the same size.');
+is2d = ismatrix(H);
+sz   = size(H, 1:3);                             % [rows cols 1] for an image
 
 cand  = find(edge.ridge & edge.E >= opt.MinE & H >= opt.Threshold);
 score = H(cand);
@@ -51,7 +55,11 @@ cand  = cand(isort);
 R = opt.MinDist;
 if R > 0
     c = ceil(R);
-    [oy, ox, oz] = ndgrid(-c:c, -c:c, -c:c);
+    if is2d
+        [oy, ox, oz] = ndgrid(-c:c, -c:c, 0);
+    else
+        [oy, ox, oz] = ndgrid(-c:c, -c:c, -c:c);
+    end
     in  = ox.^2 + oy.^2 + oz.^2 < R^2;
     off = [oy(in) ox(in) oz(in)];
     blocked = false(sz);
@@ -81,20 +89,30 @@ end
 %--------------------------------------------------------------------------
 % sub-voxel position across the edge: vertex of the parabola through the edge
 % strength at the voxel and one voxel to either side along the normal
+nd = 3 - is2d;
 [r, c, p] = ind2sub(sz, cand);
 r = double(r); c = double(c); p = double(p);
 n  = zeros(numel(cand), 3);
-for d = 1:3
-    nd      = edge.n(:, :, :, d);
-    n(:, d) = double(nd(cand)) / 127;
+for d = 1:nd
+    if is2d
+        ncomp = edge.n(:, :, d);
+    else
+        ncomp = edge.n(:, :, :, d);
+    end
+    n(:, d) = double(ncomp(cand)) / 127;
 end
 nn = sqrt(sum(n.^2, 2));
 n  = n ./ max(nn, eps);
 
 F  = griddedInterpolant(edge.E, 'linear', 'nearest');
 E0 = double(edge.E(cand));
-Ep = double(F(r + n(:, 2), c + n(:, 1), p + n(:, 3)));
-Em = double(F(r - n(:, 2), c - n(:, 1), p - n(:, 3)));
+if is2d
+    Ep = double(F(r + n(:, 2), c + n(:, 1)));
+    Em = double(F(r - n(:, 2), c - n(:, 1)));
+else
+    Ep = double(F(r + n(:, 2), c + n(:, 1), p + n(:, 3)));
+    Em = double(F(r - n(:, 2), c - n(:, 1), p - n(:, 3)));
+end
 den   = Em - 2 * E0 + Ep;
 delta = 0.5 * (Em - Ep) ./ den;
 delta(~(den < 0)) = 0;
@@ -102,7 +120,12 @@ delta = min(max(delta, -0.5), 0.5);
 
 x = c + delta .* n(:, 1);
 y = r + delta .* n(:, 2);
-z = p + delta .* n(:, 3);
-pts = table(x, y, z, double(score), E0, n(:, 1), n(:, 2), n(:, 3), ...
-    'VariableNames', {'x', 'y', 'z', 'score', 'edge', 'nx', 'ny', 'nz'});
+if is2d
+    pts = table(x, y, double(score), E0, n(:, 1), n(:, 2), ...
+        'VariableNames', {'x', 'y', 'score', 'edge', 'nx', 'ny'});
+else
+    z   = p + delta .* n(:, 3);
+    pts = table(x, y, z, double(score), E0, n(:, 1), n(:, 2), n(:, 3), ...
+        'VariableNames', {'x', 'y', 'z', 'score', 'edge', 'nx', 'ny', 'nz'});
+end
 end

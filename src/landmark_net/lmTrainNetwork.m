@@ -33,6 +33,13 @@ function model = lmTrainNetwork(datasetdir, outdir, varargin)
 %                transform exactly.
 %     intensity  gain, gamma, a smooth multiplicative shading field, additive
 %                noise and, for a quarter of the patches, a slight blur.
+%     extrusion  for a fraction 'ExtrudeFraction' of the patches, a single
+%                plane is cut from the volume (at a random orientation, like
+%                any patch) and repeated along the third patch axis, together
+%                with its target. This is what a 2D image looks like when it
+%                is fed to the network (LMPREDICTHEATMAP repeats it along the
+%                missing dimension), so the same weights serve volumes and
+%                images. Which patch axis is the repeated one is random.
 %
 %   Name-value options
 %     'PatchSize'     patch edge in voxels, divisible by 8 (default 96)
@@ -53,6 +60,8 @@ function model = lmTrainNetwork(datasetdir, outdir, varargin)
 %     'ValEvery'      iterations between validation passes (default 250)
 %     'Seed'          random seed (default 1)
 %     'Resume'        continue from OUTDIR/checkpoint.mat if present (default true)
+%     'ExtrudeFraction' fraction of patches that are an extruded plane, see
+%                     above (default 0: volumes only)
 %
 %   See also LMBUILDDATASET, LMBUILDNETWORK, LMMAKEPATCH, LMDETECTLANDMARKS.
 
@@ -72,6 +81,7 @@ addParameter(ip, 'ZoomRange', [0.8 1.25], @(x) numel(x) == 2);
 addParameter(ip, 'ValEvery', 250, @isscalar);
 addParameter(ip, 'Seed', 1, @isscalar);
 addParameter(ip, 'Resume', true, @(x) islogical(x) || isscalar(x));
+addParameter(ip, 'ExtrudeFraction', 0, @(x) isscalar(x) && x >= 0 && x <= 1);
 parse(ip, varargin{:});
 opt = ip.Results;
 
@@ -131,10 +141,22 @@ for it = it0 + 1:opt.Iterations
         kk  = find(rand(rs) <= cumsum(kw), 1);
         cand = find(kindid == kk);
         D   = Dtrain(cand(randi(rs, numel(cand))));
-        ctr = pickCentre(D, P, rand(rs) < opt.PosFraction, rs);
-        A   = randomAffine(rs, opt);
-        [x, t, w] = lmMakePatch(D, ctr, A, P, 'Sigma', opt.Sigma, 'IgnoreRadius', D.ignradius);
-        X(:, :, :, 1, b) = augmentIntensity(x, rs);
+        if opt.ExtrudeFraction > 0 && rand(rs) < opt.ExtrudeFraction
+            % a plane repeated along one patch axis: what a 2D image looks like
+            onlm = rand(rs) < opt.PosFraction;
+            A    = randomAffine(rs, opt);
+            ctr  = pickPlaneCentre(D, P, A, onlm, rs);
+            [x, t, w] = lmMakePatch(D, ctr, A, [P P], 'Sigma', opt.Sigma, 'IgnoreRadius', D.ignradius);
+            x    = augmentIntensity(x, rs);
+            rep  = randi(rs, 3);
+            x = extrudePlane(x, P, rep); t = extrudePlane(t, P, rep); w = extrudePlane(w, P, rep);
+        else
+            ctr = pickCentre(D, P, rand(rs) < opt.PosFraction, rs);
+            A   = randomAffine(rs, opt);
+            [x, t, w] = lmMakePatch(D, ctr, A, P, 'Sigma', opt.Sigma, 'IgnoreRadius', D.ignradius);
+            x   = augmentIntensity(x, rs);
+        end
+        X(:, :, :, 1, b) = x;
         T(:, :, :, 1, b) = t;
         W(:, :, :, 1, b) = w;
     end
@@ -217,6 +239,30 @@ ctr = double(c);
 end
 
 %--------------------------------------------------------------------------
+function ctr = pickPlaneCentre(D, P, A, onlandmark, rs)
+% centre of a plane patch: on a landmark it is offset within the plane only
+% (plus less than a voxel across it), so the plane passes through the landmark
+if onlandmark && ~isempty(D.pos)
+    k   = randi(rs, size(D.pos, 1));
+    off = [(rand(rs, 1, 2) - 0.5) * (P / 2), rand(rs) - 0.5];     % patch [x y z]
+    ctr = D.pos(k, :) + off * A';
+else
+    ctr = pickCentre(D, P, false, rs);
+end
+end
+
+%--------------------------------------------------------------------------
+function v = extrudePlane(p, P, rep)
+% repeat the P x P plane p along patch axis rep to fill a P x P x P cube
+v = repmat(p, 1, 1, P);
+if rep == 2
+    v = permute(v, [1 3 2]);
+elseif rep == 1
+    v = permute(v, [3 1 2]);
+end
+end
+
+%--------------------------------------------------------------------------
 function A = randomAffine(rs, opt)
 % signed axis permutation * rotation * scaling; maps patch offsets to volume offsets
 perm = randperm(rs, 3);
@@ -235,15 +281,24 @@ end
 
 %--------------------------------------------------------------------------
 function x = augmentIntensity(x, rs)
+% x is a cube or a single plane (P x P x 1); a plane is augmented in 2D
 P    = size(x, 1);
 gain = exp(log(0.7) + rand(rs) * log(1.4 / 0.7));
 gam  = exp(log(0.7) + rand(rs) * log(1.5 / 0.7));
 x    = gain * (x / 3).^gam * 3;
 % smooth shading
-coarse = single(exp(0.2 * randn(rs, 4, 4, 4)));
-x      = x .* gpuArray(imresize3(coarse, [P P P], 'cubic'));
-if rand(rs) < 0.25
-    x = imgaussfilt3(x, 0.5 + 0.7 * rand(rs));
+if size(x, 3) > 1
+    coarse = single(exp(0.2 * randn(rs, 4, 4, 4)));
+    x      = x .* gpuArray(imresize3(coarse, [P P P], 'cubic'));
+    if rand(rs) < 0.25
+        x = imgaussfilt3(x, 0.5 + 0.7 * rand(rs));
+    end
+else
+    coarse = single(exp(0.2 * randn(rs, 4, 4)));
+    x      = x .* gpuArray(imresize(coarse, [P P], 'bicubic'));
+    if rand(rs) < 0.25
+        x = imgaussfilt(x, 0.5 + 0.7 * rand(rs));
+    end
 end
 x = x + (0.06 * rand(rs)) * randn(size(x), 'single', 'gpuArray');
 x = max(x, 0);
