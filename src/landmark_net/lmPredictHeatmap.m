@@ -13,10 +13,14 @@ function H = lmPredictHeatmap(net, xin, varargin)
 %   level. Tiles without tissue are skipped and return 0.
 %
 %   An image goes through the same 3D network: every tile is repeated along
-%   a third axis to a slab 'Depth' voxels thick, and the central plane of the
-%   prediction is kept. The network has to have been trained for this
-%   (LMTRAINNETWORK, 'ExtrudeFraction'); one that only ever saw volumes has
-%   no reason to respond sensibly to a volume that is constant along an axis.
+%   the axis the image lacks to a slab 'Depth' voxels thick, and the central
+%   plane of the prediction is kept. 'Normal' says which axis that is. The
+%   network has to have been trained for this (LMTRAINNETWORK,
+%   'ExtrudeFraction'); one that only ever saw volumes has no reason to
+%   respond sensibly to a volume that is constant along an axis.
+%
+%   The network expects atlas orientation: for a brain, dimension 1
+%   anteroposterior, 2 dorsoventral, 3 mediolateral (see LMORIENT).
 %
 %   Name-value options
 %     'TileSize'  edge of a tile, divisible by 8 (default 144 for a volume,
@@ -24,10 +28,11 @@ function H = lmPredictHeatmap(net, xin, varargin)
 %     'Margin'    voxels discarded on every side of a tile (default 24)
 %     'Depth'     images only: thickness of the slab an image is repeated to,
 %                 divisible by 8 (default 32)
-%     'Flip'      also predict the mirror image of every tile (all axes
-%                 reversed) and average the two, which evens out the small
-%                 orientation preferences a network keeps, at twice the
-%                 run time (default false)
+%     'Normal'    images only: the dimension of the atlas-oriented volume the
+%                 image is perpendicular to. 1 (default): a coronal section,
+%                 rows dorsoventral, columns mediolateral. 2: a horizontal
+%                 section, rows anteroposterior, columns mediolateral. 3: a
+%                 sagittal section, rows anteroposterior, columns dorsoventral.
 %     'Verbose'   print progress (default false)
 %
 %   See also LMDETECTLANDMARKS, LMBUILDNETWORK.
@@ -36,7 +41,7 @@ ip = inputParser;
 addParameter(ip, 'TileSize', [], @(x) isempty(x) || (isscalar(x) && mod(x, 8) == 0));
 addParameter(ip, 'Margin', 24, @(x) isscalar(x) && x >= 0);
 addParameter(ip, 'Depth', 32, @(x) isscalar(x) && mod(x, 8) == 0);
-addParameter(ip, 'Flip', false, @(x) islogical(x) || isscalar(x));
+addParameter(ip, 'Normal', 1, @(x) isscalar(x) && ismember(x, 1:3));
 addParameter(ip, 'Verbose', false, @(x) islogical(x) || isscalar(x));
 parse(ip, varargin{:});
 opt = ip.Results;
@@ -61,6 +66,11 @@ else
     mgs   = [mg mg mg];
 end
 
+slabperm = [1 2 3];                             % image dims and the repeated axis
+if is2d
+    perms    = {[3 1 2], [1 3 2], [1 2 3]};
+    slabperm = perms{opt.Normal};
+end
 H      = zeros(sz, 'single');
 starts = arrayfun(@(n, c) 1:c:n, sz, cores, 'UniformOutput', false);
 ntiles = prod(cellfun(@numel, starts));
@@ -89,16 +99,14 @@ for r0 = starts{1}
             tile(o(1) + (1:size(blk, 1)), o(2) + (1:size(blk, 2)), o(3) + (1:size(blk, 3))) = blk;
             if is2d
                 tile = repmat(tile, 1, 1, opt.Depth);
+                tile = permute(tile, slabperm);     % repeated axis to its place
             end
 
             X = dlarray(gpuArray(tile), 'SSSCB');
             Y = sigmoid(predict(net, X));
-            if opt.Flip
-                Yf = sigmoid(predict(net, flip(flip(flip(X, 1), 2), 3)));
-                Y  = 0.5 * (Y + flip(flip(flip(Yf, 1), 2), 3));
-            end
             Y = gather(extractdata(Y));
             if is2d
+                Y = ipermute(Y, slabperm);
                 Y = Y(:, :, opt.Depth / 2);         % a central plane of the slab
             end
 

@@ -9,9 +9,17 @@ function [pts, H, edge] = lmDetectLandmarks(vol, model, varargin)
 %
 %   VOL must be sampled at 20 um isotropic, the voxel size the network was
 %   trained at. It can be a registration volume of a brain or a (straightened)
-%   spinal cord, or an atlas template, in any orientation; raw grey levels are
-%   fine, the volume is normalized here. MODEL is the struct saved by
-%   LMTRAINNETWORK, or the path of its .mat file.
+%   spinal cord, or an atlas template; raw grey levels are fine, the volume is
+%   normalized here. MODEL is the struct saved by LMTRAINNETWORK, or the path
+%   of its .mat file.
+%
+%   The network was trained on volumes oriented like the atlas, so it has to
+%   be told how VOL is oriented: pass 'Orientation', the vector LightSuite
+%   keeps for every sample (brain_orientation.txt, how_to_perm in
+%   transform_params.mat; see LMORIENT). The sample does not have to be
+%   straight - training covered tilts of up to about 35 degrees - but its axes
+%   must be in atlas order and direction. The points are returned in the
+%   coordinates of VOL as it was passed in, not of the reoriented volume.
 %
 %   The points are the user's landmarks generalised: the network was trained
 %   on the landmarks users placed, and returns every place that looks like
@@ -22,7 +30,8 @@ function [pts, H, edge] = lmDetectLandmarks(vol, model, varargin)
 %   volume). The same 3D network is applied to it: the image is repeated
 %   along the missing dimension (see LMPREDICTHEATMAP), which works for a
 %   network trained with 'ExtrudeFraction' > 0 in LMTRAINNETWORK. The table
-%   then has x, y, score, edge, nx, ny.
+%   then has x, y, score, edge, nx, ny. 'Normal' says which kind of section
+%   the image is.
 %
 %   [PTS, H, EDGE] = ... also returns the heatmap and the edge map.
 %
@@ -31,11 +40,17 @@ function [pts, H, edge] = lmDetectLandmarks(vol, model, varargin)
 %     'MinE'       weakest edge a point may sit on
 %     'MinDist'    smallest distance between two points, voxels
 %     'MaxPoints'  keep at most this many, best first
+%     'Orientation' volumes: orientation vector of VOL (default [1 2 3], VOL
+%                  is already in atlas orientation)
+%     'Normal'     images: 1 coronal (rows dorsoventral, columns mediolateral;
+%                  default), 2 horizontal (rows anteroposterior, columns
+%                  mediolateral), 3 sagittal (rows anteroposterior, columns
+%                  dorsoventral)
 %     'Verbose'    print progress (default true)
 %
 %   Example
 %     vol = readDownStack('sample_register_20um.tif');
-%     pts = lmDetectLandmarks(vol, 'landmark_net.mat');
+%     pts = lmDetectLandmarks(vol, 'landmark_net.mat', 'Orientation', [1 3 2]);
 %     scatter3(pts.x, pts.y, pts.z, 4, pts.score, 'filled'); axis equal
 %
 %   See also LMTRAINNETWORK, LMPREDICTHEATMAP, LMEDGEMAP, LMEXTRACTPOINTS.
@@ -50,6 +65,8 @@ addParameter(ip, 'Threshold', def.Threshold, @(x) isscalar(x) && x >= 0);
 addParameter(ip, 'MinE', def.MinE, @(x) isscalar(x) && x >= 0);
 addParameter(ip, 'MinDist', def.MinDist, @(x) isscalar(x) && x >= 0);
 addParameter(ip, 'MaxPoints', Inf, @(x) isscalar(x) && x > 0);
+addParameter(ip, 'Orientation', [1 2 3], @(x) numel(x) == 3);
+addParameter(ip, 'Normal', 1, @(x) isscalar(x) && ismember(x, 1:3));
 addParameter(ip, 'Verbose', true, @(x) islogical(x) || isscalar(x));
 parse(ip, varargin{:});
 opt = ip.Results;
@@ -62,7 +79,13 @@ if opt.Verbose, fprintf('Normalizing and finding edges... '); tic; end
 x    = lmNormalizeVolume(vol);
 edge = lmEdgeMap(x);
 if opt.Verbose, fprintf('%.0f s.\nPredicting heatmap... ', toc); tic; end
-H    = lmPredictHeatmap(model.net, lmNetInput(x));
+if ismatrix(vol)
+    H = lmPredictHeatmap(model.net, lmNetInput(x), 'Normal', opt.Normal);
+else
+    % predict in atlas orientation, then bring the heatmap back onto VOL
+    H = lmPredictHeatmap(model.net, lmOrient(lmNetInput(x), opt.Orientation));
+    H = lmOrient(H, opt.Orientation, 'unvolume');
+end
 clear x
 if opt.Verbose, fprintf('%.0f s.\n', toc); end
 pts  = lmExtractPoints(H, edge, 'Threshold', opt.Threshold, 'MinE', opt.MinE, ...

@@ -26,20 +26,24 @@ function model = lmTrainNetwork(datasetdir, outdir, varargin)
 %         there the labels are close to complete.
 %
 %   Augmentation, applied to every patch
-%     geometry   random axis order and flips (the network is not told how a
-%                sample is oriented), a rotation of up to 'MaxRotation'
-%                degrees about a random axis, an overall zoom and a small
+%     geometry   every patch is cut in atlas orientation, using the rotation
+%                of the sample's own registration (see LMSAMPLEORIENTATION),
+%                so the network always sees anatomy the same way round. On
+%                top of that: a left-right mirror for brains, a rotation of
+%                up to 'MaxRotation' degrees about a random axis (samples are
+%                never mounted exactly straight), an overall zoom and a small
 %                independent stretch per axis. Landmarks go through the same
 %                transform exactly.
 %     intensity  gain, gamma, a smooth multiplicative shading field, additive
 %                noise and, for a quarter of the patches, a slight blur.
 %     extrusion  for a fraction 'ExtrudeFraction' of the patches, a single
-%                plane is cut from the volume (at a random orientation, like
-%                any patch) and repeated along the third patch axis, together
-%                with its target. This is what a 2D image looks like when it
-%                is fed to the network (LMPREDICTHEATMAP repeats it along the
-%                missing dimension), so the same weights serve volumes and
-%                images. Which patch axis is the repeated one is random.
+%                plane is cut along one of the three atlas planes (coronal,
+%                horizontal or sagittal, with the same rotations as any
+%                patch) and repeated along the axis it is perpendicular to,
+%                together with its target. This is what a 2D section looks
+%                like when it is fed to the network (LMPREDICTHEATMAP repeats
+%                it along the missing dimension), so the same weights serve
+%                volumes and images.
 %
 %   Name-value options
 %     'PatchSize'     patch edge in voxels, divisible by 8 (default 96)
@@ -55,7 +59,11 @@ function model = lmTrainNetwork(datasetdir, outdir, varargin)
 %                     are centred on random tissue (default 0.6)
 %     'KindWeights'   how often each kind of volume is drawn:
 %                     [brain brainatlas cord cordatlas] (default [.6 .22 .13 .05])
-%     'MaxRotation'   degrees (default 25)
+%     'MaxRotation'   degrees (default 35)
+%     'RandomOrientation'  ignore the atlas orientation and draw a random axis
+%                     order and random flips for every patch instead (default
+%                     false). A network trained this way needs no orientation
+%                     at detection time, but learns far more slowly.
 %     'ZoomRange'     [min max] zoom (default [0.8 1.25])
 %     'ValEvery'      iterations between validation passes (default 250)
 %     'Seed'          random seed (default 1)
@@ -82,7 +90,8 @@ addParameter(ip, 'PosWeight', 30, @(x) isscalar(x) && x > 0);
 addParameter(ip, 'IgnoreRadius', [6 4], @(x) numel(x) == 2);
 addParameter(ip, 'PosFraction', 0.6, @isscalar);
 addParameter(ip, 'KindWeights', [0.6 0.22 0.13 0.05], @(x) numel(x) == 4);
-addParameter(ip, 'MaxRotation', 25, @isscalar);
+addParameter(ip, 'MaxRotation', 35, @isscalar);
+addParameter(ip, 'RandomOrientation', false, @(x) islogical(x) || isscalar(x));
 addParameter(ip, 'ZoomRange', [0.8 1.25], @(x) numel(x) == 2);
 addParameter(ip, 'ValEvery', 250, @isscalar);
 addParameter(ip, 'Seed', 1, @isscalar);
@@ -122,7 +131,7 @@ for k = 1:nvalp
     D   = Dval(mod(k - 1, numel(Dval)) + 1);
     ctr = pickCentre(D, P, mod(k, 2) == 0, rs);
     ctr = round(ctr) + 0.5;              % even patch: this centre samples voxels exactly
-    [X, T, W] = lmMakePatch(D, ctr, eye(3), P, 'Sigma', opt.Sigma, 'IgnoreRadius', D.ignradius, ...
+    [X, T, W] = lmMakePatch(D, ctr, D.R0, P, 'Sigma', opt.Sigma, 'IgnoreRadius', D.ignradius, ...
         'WeakAmplitude', opt.WeakAmplitude, 'WeakSigma', opt.WeakSigma);
     valset{k} = {gather(X), gather(T), gather(W)};
 end
@@ -155,15 +164,15 @@ for it = it0 + 1:opt.Iterations
         if opt.ExtrudeFraction > 0 && rand(rs) < opt.ExtrudeFraction
             % a plane repeated along one patch axis: what a 2D image looks like
             onlm = rand(rs) < opt.PosFraction;
-            A    = randomAffine(rs, opt);
+            rep  = randi(rs, 3);                 % atlas dimension the plane is perpendicular to
+            A    = randomAffine(rs, opt, D) * planeFrame(rep);
             ctr  = pickPlaneCentre(D, P, A, onlm, rs);
             [x, t, w] = lmMakePatch(D, ctr, A, [P P], pargs{:});
             x    = augmentIntensity(x, rs);
-            rep  = randi(rs, 3);
             x = extrudePlane(x, P, rep); t = extrudePlane(t, P, rep); w = extrudePlane(w, P, rep);
         else
             ctr = pickCentre(D, P, rand(rs) < opt.PosFraction, rs);
-            A   = randomAffine(rs, opt);
+            A   = randomAffine(rs, opt, D);
             [x, t, w] = lmMakePatch(D, ctr, A, P, pargs{:});
             x   = augmentIntensity(x, rs);
         end
@@ -213,11 +222,16 @@ end
 
 %==========================================================================
 function D = loadVolumes(tab, opt)
-D = struct('name', {}, 'kind', {}, 'xq', {}, 'pos', {}, 'ign', {}, 'weak', {}, 'ignradius', {}, 'tissueq', {});
+D = struct('name', {}, 'kind', {}, 'R0', {}, 'xq', {}, 'pos', {}, 'ign', {}, 'weak', {}, 'ignradius', {}, 'tissueq', {});
 for ii = 1:height(tab)
     S = load(tab.file{ii}, 'xq', 'snap', 'issnapped', 'pts', 'ignore');
     d.name = tab.name{ii};
     d.kind = tab.kind{ii};
+    d.R0   = eye(3);                    % atlas offset -> volume offset
+    if ismember('R0', who('-file', tab.file{ii}))
+        O    = load(tab.file{ii}, 'R0');
+        d.R0 = O.R0;
+    end
     d.xq   = S.xq;
     d.pos  = S.snap(S.issnapped, :);
     % landmarks with no edge in reach are left out of the loss altogether
@@ -275,12 +289,21 @@ end
 end
 
 %--------------------------------------------------------------------------
-function A = randomAffine(rs, opt)
-% signed axis permutation * rotation * scaling; maps patch offsets to volume offsets
-perm = randperm(rs, 3);
-Q    = zeros(3);
-for k = 1:3
-    Q(k, perm(k)) = 1 - 2 * (rand(rs) < 0.5);
+function A = randomAffine(rs, opt, D)
+% maps patch offsets to volume offsets, [x y z]. The patch is in atlas
+% orientation (D.R0), mirrored left-right half the time for a brain, then
+% rotated by up to MaxRotation about a random axis, zoomed and stretched.
+if opt.RandomOrientation
+    perm = randperm(rs, 3);
+    Q    = zeros(3);
+    for k = 1:3
+        Q(k, perm(k)) = 1 - 2 * (rand(rs) < 0.5);
+    end
+else
+    Q = D.R0;
+    if startsWith(D.kind, 'brain') && rand(rs) < 0.5
+        Q = Q * diag([1 1 -1]);            % atlas z is mediolateral; the brain is symmetric
+    end
 end
 ax  = randn(rs, 3, 1);  ax = ax / norm(ax);
 ang = deg2rad(opt.MaxRotation) * (2 * rand(rs) - 1);
@@ -289,6 +312,21 @@ R   = eye(3) + sin(ang) * K + (1 - cos(ang)) * (K * K);
 zoom = exp(log(opt.ZoomRange(1)) + rand(rs) * log(opt.ZoomRange(2) / opt.ZoomRange(1)));
 S   = diag(zoom * exp(0.06 * randn(rs, 1, 3)));
 A   = Q * R * S;
+end
+
+%--------------------------------------------------------------------------
+function C = planeFrame(k)
+% offsets of a plane patch, [x y z] = [col row normal], as offsets in the
+% atlas-oriented cube when the plane is perpendicular to dimension k: its
+% rows and columns run along the two remaining dimensions, in order. This is
+% how LMPREDICTHEATMAP places an image, so training and use agree.
+ab = setdiff(1:3, k);
+Cd = zeros(3);                             % [row col normal] -> [dim1 dim2 dim3]
+Cd(ab(1), 1) = 1;
+Cd(ab(2), 2) = 1;
+Cd(k, 3)     = 1;
+X  = [0 1 0; 1 0 0; 0 0 1];
+C  = X * Cd * X;
 end
 
 %--------------------------------------------------------------------------

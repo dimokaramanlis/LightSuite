@@ -23,6 +23,10 @@ function index = lmBuildDataset(dataroot, outdir, varargin)
 %               through the atlas and the sample's own registration. They are
 %               accurate to ~100 um only, so they are not labels: training
 %               simply does not count a detection there as a mistake.
+%     permvec, R0   how the volume lies relative to its atlas: the orientation
+%               vector for LMORIENT and the rotation of the registration
+%               (LMSAMPLEORIENTATION). Training cuts every patch in atlas
+%               orientation with R0.
 %     held      (atlases) landmarks of the validation and test samples, kept
 %               out of 'pts' so the atlas can be evaluated on them
 %
@@ -138,19 +142,20 @@ parfor (ii = 1:ns, opt.Workers)
         vol = lmCordVolume(S(ii).folder);
     end
     files{ii} = fullfile(outdir, [S(ii).name '.mat']);
+    [pv, R0]  = lmSampleOrientation(S(ii).kind, S(ii).folder);
     stats{ii} = writeSample(files{ii}, vol, samplepts{ii}, ignore{ii}, [], ...
-        S(ii).name, S(ii).kind, split{ii}, snapr);
+        S(ii).name, S(ii).kind, split{ii}, snapr, pv, R0);
 end
 
 % atlases: labels from training animals, the rest held out
 held = struct('val', pool.brain.val, 'test', pool.brain.test);
 fba  = fullfile(outdir, 'atlas_brain.mat');
 sba  = writeSample(fba, brainatlas, pool.brain.train, zeros(0, 3), held, ...
-    'atlas_brain', 'brainatlas', 'train', snapr);
+    'atlas_brain', 'brainatlas', 'train', snapr, [1 2 3], eye(3));
 held = struct('val', pool.cord.val, 'test', pool.cord.test);
 fca  = fullfile(outdir, 'atlas_cord.mat');
 sca  = writeSample(fca, cordatlas, pool.cord.train, zeros(0, 3), held, ...
-    'atlas_cord', 'cordatlas', 'train', snapr);
+    'atlas_cord', 'cordatlas', 'train', snapr, [1 2 3], eye(3));
 %==========================================================================
 name  = [{S.name}'; {'atlas_brain'; 'atlas_cord'}];
 kind  = [{S.kind}'; {'brainatlas'; 'cordatlas'}];
@@ -167,7 +172,7 @@ fprintf('Dataset written to %s: %d volumes, %d landmarks.\n', outdir, height(ind
 end
 
 %==========================================================================
-function st = writeSample(file, vol, pts, ignore, held, name, kind, split, snapr)
+function st = writeSample(file, vol, pts, ignore, held, name, kind, split, snapr, permvec, R0) %#ok<INUSD>
 [x, norminfo] = lmNormalizeVolume(vol);
 clear vol
 edge = lmEdgeMap(x);
@@ -187,7 +192,7 @@ Er = edge.E(edge.ridge);
 Eridgeq = quantile(Er(1:max(1, floor(numel(Er) / 2e5)):end), 0:0.01:1);
 volsize = size(xq);
 save(file, 'xq', 'pts', 'snap', 'snapdist', 'Esnap', 'issnapped', 'ignore', 'held', ...
-    'name', 'kind', 'split', 'norminfo', 'volsize', 'Eridgeq', '-v7.3', '-nocompression');
+    'name', 'kind', 'split', 'norminfo', 'volsize', 'Eridgeq', 'permvec', 'R0', '-v7.3', '-nocompression');
 st = struct('file', file, 'npts', size(pts, 1), 'fracsnapped', mean(issnapped), ...
     'mediansnap', median(snapdist(issnapped)), 'volsize', volsize);
 end

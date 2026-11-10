@@ -22,16 +22,18 @@ function results = lmEvaluate(datasetdir, modelfile, outdir, varargin)
 %
 %     MinE       the edge strength below which 'EdgeQuantile' of the training
 %                landmarks fall, so nearly every edge a user accepted is kept
-%     Threshold  the score at which the cloud holds 'Density' points per mm^3
-%                of tissue on the validation samples
+%     Threshold  the score at which 'ClickRecall' of the validation users'
+%                landmarks have a detected point within 'Tolerance' voxels.
+%                The point cloud is meant to contain the user landmarks, so
+%                this is what fixes its size.
 %
 %   Then every requested volume is evaluated with those defaults.
 %
 %   Name-value options
 %     'Splits'        which volumes to run: any of 'val', 'test', 'train'
 %                     (default {'val', 'test'}); the atlases always run
-%     'Density'       points per mm^3 of tissue at the default threshold
-%                     (default 60)
+%     'ClickRecall'   fraction of validation landmarks the default threshold
+%                     must recover (default 0.95)
 %     'EdgeQuantile'  see MinE above (default 0.02)
 %     'Tolerance'     voxels (default 4)
 %
@@ -39,7 +41,7 @@ function results = lmEvaluate(datasetdir, modelfile, outdir, varargin)
 
 ip = inputParser;
 addParameter(ip, 'Splits', {'val', 'test'}, @iscell);
-addParameter(ip, 'Density', 60, @(x) isscalar(x) && x > 0);
+addParameter(ip, 'ClickRecall', 0.95, @(x) isscalar(x) && x > 0 && x <= 1);
 addParameter(ip, 'EdgeQuantile', 0.02, @(x) isscalar(x) && x >= 0 && x < 1);
 addParameter(ip, 'Tolerance', 4, @(x) isscalar(x) && x > 0);
 parse(ip, varargin{:});
@@ -68,20 +70,26 @@ fprintf('MinE = %.4f (the weakest %.0f%% of training landmark edges fall below i
 ival = find(strcmp(index.split, 'val') & ~isatlas)';
 assert(~isempty(ival), 'lmEvaluate:noValidation', 'The dataset has no validation samples.');
 fprintf('Calibrating the threshold on %d validation samples...\n', numel(ival));
-cache = containers.Map();
-thr   = zeros(numel(ival), 1);
+foundat = [];
 for k = 1:numel(ival)
-    r = lmEvaluateSample(model, index.file{ival(k)}, outdir, 'Tolerance', opt.Tolerance, 'Plots', false);
-    n = min(size(r.ranked.net, 1), max(1, round(opt.Density * r.tissuemm3)));
-    thr(k) = r.ranked.net(n, 4);
-    cache(index.name{ival(k)}) = r;
-    fprintf('  %-8s score at %g points/mm^3: %.4f\n', r.name, opt.Density, thr(k));
+    r  = lmEvaluateSample(model, index.file{ival(k)}, outdir, 'Tolerance', opt.Tolerance, 'Plots', false);
+    % score the threshold must not exceed for each landmark to be found:
+    % that of the first ranked point within tolerance of it (-Inf if none)
+    fr = r.firstrank.net;
+    s  = -inf(size(fr));
+    s(isfinite(fr)) = r.ranked.net(fr(isfinite(fr)), 4);
+    foundat = [foundat; s]; %#ok<AGROW>
+    fprintf('  %-8s %d landmarks, %.1f%% have an edge point within %g voxels at any threshold\n', ...
+        r.name, numel(fr), 100 * mean(isfinite(fr)), opt.Tolerance);
 end
-model.detect.Threshold = median(thr);
-model.detect.calibration = struct('density', opt.Density, 'samples', {index.name(ival)}, ...
-    'thresholds', thr, 'edgequantile', opt.EdgeQuantile);
+foundat = sort(foundat, 'descend');
+thr     = foundat(max(1, ceil(opt.ClickRecall * numel(foundat))));
+model.detect.Threshold = max(thr, 0);
+model.detect.calibration = struct('clickrecall', opt.ClickRecall, 'samples', {index.name(ival)}, ...
+    'reachable', mean(isfinite(foundat)), 'edgequantile', opt.EdgeQuantile, 'tolerance', opt.Tolerance);
 save(modelfile, 'model', '-v7.3');
-fprintf('Threshold = %.4f, stored in %s.\n', model.detect.Threshold, modelfile);
+fprintf('Threshold = %.4f (recovers %.0f%% of validation landmarks), stored in %s.\n', ...
+    model.detect.Threshold, 100 * mean(foundat >= model.detect.Threshold), modelfile);
 %==========================================================================
 % 2. evaluation
 irun = find(ismember(index.split, opt.Splits) | isatlas)';

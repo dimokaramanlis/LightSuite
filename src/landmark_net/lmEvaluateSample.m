@@ -47,7 +47,13 @@ det  = model.detect;
 xin  = lmNetInput(S.xq, 'dequantize');
 x    = xin.^2;                                 % back to tissue units (clipped at 9)
 edge = lmEdgeMap(x);
-H    = lmPredictHeatmap(model.net, S.xq);
+% the network works in atlas orientation; the heatmap is brought back onto
+% the stored volume, so everything below is in the coordinates of the file
+permvec = [1 2 3];
+if isfield(S, 'permvec')
+    permvec = S.permvec;
+end
+H    = lmOrient(lmPredictHeatmap(model.net, lmOrient(S.xq, permvec)), permvec, 'unvolume');
 tissue = x > 0.3;
 res  = struct('name', S.name, 'kind', S.kind, 'split', S.split);
 res.tissuemm3 = nnz(tissue) * 0.02^3;
