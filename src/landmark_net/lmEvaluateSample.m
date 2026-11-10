@@ -28,13 +28,13 @@ function res = lmEvaluateSample(model, file, outdir, varargin)
 %
 %   Name-value options
 %     'Tolerance'  distance at which a point counts as finding a landmark,
-%                  voxels (default 4, i.e. 80 um)
+%                  voxels (default 6, i.e. 120 um)
 %     'Plots'      write the figures (default true)
 %
 %   See also LMEVALUATE, LMDETECTLANDMARKS.
 
 ip = inputParser;
-addParameter(ip, 'Tolerance', 4, @(x) isscalar(x) && x > 0);
+addParameter(ip, 'Tolerance', 6, @(x) isscalar(x) && x > 0);
 addParameter(ip, 'Plots', true, @(x) islogical(x) || isscalar(x));
 parse(ip, varargin{:});
 opt = ip.Results;
@@ -153,7 +153,7 @@ for idim = 1:3
     end
     selc = abs(arr(:, idim) - sidx) <= 2;
     selp = abs(par(:, idim) - sidx) <= 1.5;
-    lim  = [0 max(quantile(im(:), 0.998), 0.5)];
+    lim  = double([0 max(quantile(im(:), 0.998), 0.5)]);
 
     ax = nexttile(tl, idim);
     imagesc(ax, im, lim); colormap(ax, gray); axis(ax, 'image', 'off'); hold(ax, 'on');

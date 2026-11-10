@@ -119,6 +119,22 @@ Dtrain = loadVolumes(index(itrain, :), opt);
 Dval   = loadVolumes(index(ival, :), opt);
 fprintf('%d training, %d validation volumes, %.0f s.\n', numel(Dtrain), numel(Dval), toc);
 
+% The density counts how many users marked a place, so its level depends on
+% how many users there are: some thirty brains (each counted twice, the atlas
+% being mirrored) against a handful of cords. Scale the cords up so that
+% "most users mark this" reaches the same target value in both.
+nbrain = nnz(strcmp({Dtrain.kind}, 'brain'));
+ncord  = nnz(strcmp({Dtrain.kind}, 'cord'));
+if nbrain > 0 && ncord > 0
+    for ii = find(startsWith({Dtrain.kind}, 'cord'))
+        Dtrain(ii).weakscale = 2 * nbrain / ncord;
+    end
+    for ii = find(startsWith({Dval.kind}, 'cord'))
+        Dval(ii).weakscale = 2 * nbrain / ncord;
+    end
+    fprintf('Cord density scaled by %.1f (%d brains, %d cords).\n', 2 * nbrain / ncord, nbrain, ncord);
+end
+
 kindid  = cellfun(@(k) find(strcmp(kinds, k)), {Dtrain.kind});
 kw      = opt.KindWeights(:)';
 kw(~ismember(1:4, kindid)) = 0;
@@ -213,7 +229,7 @@ end
 %==========================================================================
 function D = loadVolumes(tab, opt)
 D = struct('name', {}, 'kind', {}, 'R0', {}, 'xq', {}, 'pos', {}, 'ign', {}, 'weak', {}, ...
-    'centres', {}, 'ignradius', {}, 'tissueq', {});
+    'weakscale', {}, 'centres', {}, 'ignradius', {}, 'tissueq', {});
 for ii = 1:height(tab)
     S = load(tab.file{ii}, 'xq', 'snap', 'issnapped', 'pts', 'ignore');
     d = struct();
@@ -229,6 +245,7 @@ for ii = 1:height(tab)
     % landmarks with no edge in reach are left out of the loss altogether
     d.ign  = [S.ignore; S.pts(~S.issnapped, :)];
     d.weak = S.ignore;                  % other users' landmarks only
+    d.weakscale = 1;                    % set per kind of sample once all are loaded
     d.centres = d.pos;                  % where landmark-centred slices are drawn
     if opt.WeakAmplitude > 0 && endsWith(d.kind, 'atlas')
         % an atlas holds the landmarks of all users at their exact place:

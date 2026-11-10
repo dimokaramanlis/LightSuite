@@ -16,6 +16,10 @@ function results = lmEvaluate(datasetdir, modelfile, outdir, varargin)
 %     summary_edges.png     edge strength under the detected points, under the
 %                           user landmarks, and over all edge voxels
 %     summary_training.png  training and validation loss
+%     summary_sections.png  the 2D path: single sections of a few samples run
+%                           on their own through LMDETECTLANDMARKS, as a
+%                           stand-alone image would be, with the points found
+%                           on them and the user landmarks on that section
 %
 %   It works in two steps. First the detection defaults are set, from data the
 %   network was not trained on, and stored in the model file (model.detect):
@@ -33,17 +37,20 @@ function results = lmEvaluate(datasetdir, modelfile, outdir, varargin)
 %     'Splits'        which volumes to run: any of 'val', 'test', 'train'
 %                     (default {'val', 'test'}); the atlases always run
 %     'ClickRecall'   fraction of validation landmarks the default threshold
-%                     must recover (default 0.95)
+%                     must recover (default 0.9)
 %     'EdgeQuantile'  see MinE above (default 0.02)
-%     'Tolerance'     voxels (default 4)
+%     'Tolerance'     how close a point must be to count as finding a landmark,
+%                     voxels (default 6, i.e. 120 um: points are kept at
+%                     least MinDist = 4 voxels apart, so a tighter tolerance
+%                     cannot be met everywhere)
 %
 %   See also LMEVALUATESAMPLE, LMTRAINNETWORK, LMDETECTLANDMARKS.
 
 ip = inputParser;
 addParameter(ip, 'Splits', {'val', 'test'}, @iscell);
-addParameter(ip, 'ClickRecall', 0.95, @(x) isscalar(x) && x > 0 && x <= 1);
+addParameter(ip, 'ClickRecall', 0.9, @(x) isscalar(x) && x > 0 && x <= 1);
 addParameter(ip, 'EdgeQuantile', 0.02, @(x) isscalar(x) && x >= 0 && x < 1);
-addParameter(ip, 'Tolerance', 4, @(x) isscalar(x) && x > 0);
+addParameter(ip, 'Tolerance', 6, @(x) isscalar(x) && x > 0);
 parse(ip, varargin{:});
 opt = ip.Results;
 if ~exist(outdir, 'dir')
@@ -109,6 +116,7 @@ plotRecall(results, model, fullfile(outdir, 'summary_recall.png'));
 plotSamples(results, model, fullfile(outdir, 'summary_samples.png'));
 plotEdges(results, model, fullfile(outdir, 'summary_edges.png'));
 plotTraining(model, fullfile(outdir, 'summary_training.png'));
+plotSections(index(irun, :), model, fullfile(outdir, 'summary_sections.png'));
 end
 
 %==========================================================================
@@ -231,5 +239,53 @@ xlabel(ax, 'iteration'); ylabel(ax, 'weighted cross-entropy per voxel');
 legend(ax, {'training, per batch', 'training, running mean of 100', 'validation (fixed patches)'}, 'Location', 'northeast');
 title(ax, 'Training of the landmark network');
 exportgraphics(f, fn, 'Resolution', 120);
+close(f);
+end
+
+%--------------------------------------------------------------------------
+function plotSections(tab, model, fn)
+% single sections, each handled as a stand-alone 2D image
+isb  = find(~endsWith(tab.kind, 'atlas'));
+pick = [isb(1:min(3, end)); find(endsWith(tab.kind, 'atlas'))];
+n    = numel(pick);
+f  = figure('Visible', 'off', 'Position', [0 0 2400 620 * n], 'Color', 'w');
+tl = tiledlayout(f, n, 3, 'TileSpacing', 'compact', 'Padding', 'compact');
+plane = {'perpendicular to dim 1 (coronal in a brain)', 'perpendicular to dim 2 (horizontal)', ...
+    'perpendicular to dim 3 (sagittal)'};
+cmap  = turbo(256);
+for ii = 1:n
+    S = load(tab.file{pick(ii)});
+    if isstruct(S.held)
+        clicks = [S.held.val.pts; S.held.test.pts];
+    else
+        clicks = S.pts;
+    end
+    permvec = [1 2 3];
+    if isfield(S, 'permvec'), permvec = S.permvec; end
+    x   = lmNetInput(lmOrient(S.xq, permvec), 'dequantize').^2;        % atlas orientation, tissue units
+    arr = lmOrient(clicks, permvec, 'points2canon', size(S.xq));
+    arr = arr(:, [2 1 3]);                                             % [dim1 dim2 dim3]
+    for k = 1:3
+        sidx = mode(round(arr(:, k)));
+        idx  = {':', ':', ':'}; idx{k} = sidx;
+        im   = squeeze(x(idx{:}));
+        pts  = lmDetectLandmarks(im, model, 'Verbose', false);
+        oth  = setdiff(1:3, k);
+        sel  = abs(arr(:, k) - sidx) <= 2;
+        ax   = nexttile(tl, (ii - 1) * 3 + k);
+        imagesc(ax, sqrt(im), [0 max(quantile(sqrt(im(:)), 0.998), 0.5)]);
+        colormap(ax, gray); axis(ax, 'image', 'off'); hold(ax, 'on');
+        if height(pts) > 0
+            cl  = [min(pts.score) max(quantile(pts.score, 0.98), min(pts.score) + eps)];
+            col = cmap(round(1 + 255 * min(max((pts.score - cl(1)) / (cl(2) - cl(1)), 0), 1)), :);
+            scatter(ax, pts.x, pts.y, 10, col, 'filled');
+        end
+        plot(ax, arr(sel, oth(2)), arr(sel, oth(1)), 'o', 'Color', [0 1 0], 'MarkerSize', 10, 'LineWidth', 1.2);
+        title(ax, sprintf('%s, section %d %s: %d points from this image alone', tab.name{pick(ii)}, sidx, plane{k}, height(pts)), ...
+            'Interpreter', 'none', 'FontSize', 8);
+    end
+end
+title(tl, 'Single sections run as stand-alone 2D images: points (colour = score) and the user landmarks within 2 slices (green circles)');
+exportgraphics(f, fn, 'Resolution', 110);
 close(f);
 end
