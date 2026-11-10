@@ -19,6 +19,9 @@ function [X, T, W, npos] = lmMakePatch(D, ctr, A, P, varargin)
 %     xq         the volume
 %     pos        K x 3 landmark positions [x y z], the positives
 %     ign        M x 3 positions that should not count as negatives
+%     weak       (optional) L x 3 weak positives: places that are probably
+%                landmarks but only known to a few voxels, e.g. other users'
+%                landmarks carried over through a registration
 %   Outputs
 %     X      patch, single (gpuArray if the GPU is in use), network input
 %     T      target: a Gaussian around each landmark, 1 at the voxel nearest
@@ -31,6 +34,8 @@ function [X, T, W, npos] = lmMakePatch(D, ctr, A, P, varargin)
 %   Name-value options
 %     'Sigma'         width of the target Gaussian, patch voxels (default 2.5)
 %     'IgnoreRadius'  patch voxels (default 5)
+%     'WeakAmplitude' peak of the Gaussians rendered at D.weak (default 0: none)
+%     'WeakSigma'     their width, patch voxels (default 4.5)
 %     'UseGPU'        resample on the GPU (default true)
 %
 %   See also LMTRAINNETWORK.
@@ -38,6 +43,8 @@ function [X, T, W, npos] = lmMakePatch(D, ctr, A, P, varargin)
 ip = inputParser;
 addParameter(ip, 'Sigma', 2.5, @(x) isscalar(x) && x > 0);
 addParameter(ip, 'IgnoreRadius', 5, @(x) isscalar(x) && x >= 0);
+addParameter(ip, 'WeakAmplitude', 0, @(x) isscalar(x) && x >= 0 && x <= 1);
+addParameter(ip, 'WeakSigma', 4.5, @(x) isscalar(x) && x > 0);
 addParameter(ip, 'UseGPU', true, @(x) islogical(x) || isscalar(x));
 parse(ip, varargin{:});
 opt = ip.Results;
@@ -96,6 +103,21 @@ if ~isempty(D.ign) && opt.IgnoreRadius > 0
         blk = W(rr, cc, pp);
         blk(in) = 0;
         W(rr, cc, pp) = blk;
+    end
+end
+% weak positives: low, broad Gaussians where other users placed a landmark
+if opt.WeakAmplitude > 0 && isfield(D, 'weak') && ~isempty(D.weak)
+    R = ceil(3 * opt.WeakSigma);
+    q = (D.weak - ctr) * Ainv' + midx;
+    q = q(all(q > -R & q < Px + 1 + R, 2), :);
+    for k = 1:size(q, 1)
+        [rr, cc, pp] = window(q(k, :), R, Ps);
+        if isempty(rr), continue; end
+        gr = exp(-(rr - q(k, 2)).^2 / (2 * opt.WeakSigma^2));
+        gc = exp(-(cc - q(k, 1)).^2 / (2 * opt.WeakSigma^2));
+        gp = exp(-(pp - q(k, 3)).^2 / (2 * opt.WeakSigma^2));
+        g  = single(opt.WeakAmplitude * (gr(:) .* gc(:)' .* reshape(gp, 1, 1, [])));
+        T(rr, cc, pp) = max(T(rr, cc, pp), g);
     end
 end
 if ~isempty(D.pos)

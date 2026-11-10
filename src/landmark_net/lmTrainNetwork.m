@@ -52,6 +52,12 @@ function model = lmTrainNetwork(datasetdir, outdir, varargin)
 %     'ZoomRange'     [min max] zoom (default [0.8 1.25])
 %     'ValEvery'      iterations between validation passes (default 250)
 %     'Seed'          random seed (default 1)
+%     'WeakAmplitude' peak of the weak positives: the landmarks of OTHER users,
+%                     carried into the sample through the atlas (the 'ignore'
+%                     points of LMBUILDDATASET), rendered into the target as
+%                     low, broad Gaussians. 0 (default) leaves them as places
+%                     that merely do not count as negatives.
+%     'WeakSigma'     width of those Gaussians, voxels (default 4.5)
 %     'Resume'        continue from OUTDIR/checkpoint.mat if present (default true)
 %
 %   See also LMBUILDDATASET, LMBUILDNETWORK, LMMAKEPATCH, LMDETECTLANDMARKS.
@@ -71,6 +77,8 @@ addParameter(ip, 'MaxRotation', 25, @isscalar);
 addParameter(ip, 'ZoomRange', [0.8 1.25], @(x) numel(x) == 2);
 addParameter(ip, 'ValEvery', 250, @isscalar);
 addParameter(ip, 'Seed', 1, @isscalar);
+addParameter(ip, 'WeakAmplitude', 0, @(x) isscalar(x) && x >= 0 && x <= 1);
+addParameter(ip, 'WeakSigma', 4.5, @(x) isscalar(x) && x > 0);
 addParameter(ip, 'Resume', true, @(x) islogical(x) || isscalar(x));
 parse(ip, varargin{:});
 opt = ip.Results;
@@ -104,7 +112,8 @@ for k = 1:nvalp
     D   = Dval(mod(k - 1, numel(Dval)) + 1);
     ctr = pickCentre(D, P, mod(k, 2) == 0, rs);
     ctr = round(ctr) + 0.5;              % even patch: this centre samples voxels exactly
-    [X, T, W] = lmMakePatch(D, ctr, eye(3), P, 'Sigma', opt.Sigma, 'IgnoreRadius', D.ignradius);
+    [X, T, W] = lmMakePatch(D, ctr, eye(3), P, 'Sigma', opt.Sigma, 'IgnoreRadius', D.ignradius, ...
+        'WeakAmplitude', opt.WeakAmplitude, 'WeakSigma', opt.WeakSigma);
     valset{k} = {gather(X), gather(T), gather(W)};
 end
 %==========================================================================
@@ -133,7 +142,8 @@ for it = it0 + 1:opt.Iterations
         D   = Dtrain(cand(randi(rs, numel(cand))));
         ctr = pickCentre(D, P, rand(rs) < opt.PosFraction, rs);
         A   = randomAffine(rs, opt);
-        [x, t, w] = lmMakePatch(D, ctr, A, P, 'Sigma', opt.Sigma, 'IgnoreRadius', D.ignradius);
+        [x, t, w] = lmMakePatch(D, ctr, A, P, 'Sigma', opt.Sigma, 'IgnoreRadius', D.ignradius, ...
+            'WeakAmplitude', opt.WeakAmplitude, 'WeakSigma', opt.WeakSigma);
         X(:, :, :, 1, b) = augmentIntensity(x, rs);
         T(:, :, :, 1, b) = t;
         W(:, :, :, 1, b) = w;
@@ -180,7 +190,7 @@ end
 
 %==========================================================================
 function D = loadVolumes(tab, opt)
-D = struct('name', {}, 'kind', {}, 'xq', {}, 'pos', {}, 'ign', {}, 'ignradius', {}, 'tissueq', {});
+D = struct('name', {}, 'kind', {}, 'xq', {}, 'pos', {}, 'ign', {}, 'weak', {}, 'ignradius', {}, 'tissueq', {});
 for ii = 1:height(tab)
     S = load(tab.file{ii}, 'xq', 'snap', 'issnapped', 'pts', 'ignore');
     d.name = tab.name{ii};
@@ -189,6 +199,7 @@ for ii = 1:height(tab)
     d.pos  = S.snap(S.issnapped, :);
     % landmarks with no edge in reach are left out of the loss altogether
     d.ign  = [S.ignore; S.pts(~S.issnapped, :)];
+    d.weak = S.ignore;                  % other users' landmarks only
     if startsWith(d.kind, 'brain')
         d.ignradius = opt.IgnoreRadius(1);
     else
