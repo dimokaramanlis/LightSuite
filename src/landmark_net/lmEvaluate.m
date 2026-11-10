@@ -39,6 +39,12 @@ function results = lmEvaluate(datasetdir, modelfile, outdir, varargin)
 %     'ClickRecall'   fraction of validation landmarks the default threshold
 %                     must recover (default 0.9)
 %     'EdgeQuantile'  see MinE above (default 0.02)
+%     'Calibrate'     set the detection defaults (default true). false keeps
+%                     the ones already stored in the model, e.g. to evaluate
+%                     further samples with the same threshold.
+%     'UseSaved'      redraw the summary figures from OUTDIR/evaluation.mat
+%                     if it exists, without running the samples again
+%                     (default false)
 %     'Tolerance'     how close a point must be to count as finding a landmark,
 %                     voxels (default 6, i.e. 120 um: points are kept at
 %                     least MinDist = 4 voxels apart, so a tighter tolerance
@@ -51,6 +57,8 @@ addParameter(ip, 'Splits', {'val', 'test'}, @iscell);
 addParameter(ip, 'ClickRecall', 0.9, @(x) isscalar(x) && x > 0 && x <= 1);
 addParameter(ip, 'EdgeQuantile', 0.02, @(x) isscalar(x) && x >= 0 && x < 1);
 addParameter(ip, 'Tolerance', 6, @(x) isscalar(x) && x > 0);
+addParameter(ip, 'Calibrate', true, @(x) islogical(x) || isscalar(x));
+addParameter(ip, 'UseSaved', false, @(x) islogical(x) || isscalar(x));
 parse(ip, varargin{:});
 opt = ip.Results;
 if ~exist(outdir, 'dir')
@@ -64,6 +72,7 @@ model = M.model;
 isatlas = endsWith(index.kind, 'atlas');
 %==========================================================================
 % 1. detection defaults
+if opt.Calibrate
 Es = [];
 for ii = find(strcmp(index.split, 'train'))'
     S  = load(index.file{ii}, 'Esnap', 'issnapped');
@@ -97,9 +106,15 @@ model.detect.calibration = struct('clickrecall', opt.ClickRecall, 'samples', {in
 save(modelfile, 'model', '-v7.3');
 fprintf('Threshold = %.4f (recovers %.0f%% of validation landmarks), stored in %s.\n', ...
     model.detect.Threshold, 100 * mean(foundat >= model.detect.Threshold), modelfile);
+end
 %==========================================================================
 % 2. evaluation
 irun = find(ismember(index.split, opt.Splits) | isatlas)';
+savedfile = fullfile(outdir, 'evaluation.mat');
+if opt.UseSaved && exist(savedfile, 'file')
+    R = load(savedfile);
+    results = R.results;
+else
 results = cell(numel(irun), 1);
 for k = 1:numel(irun)
     tic;
@@ -110,7 +125,8 @@ for k = 1:numel(irun)
         100 * r.recall, opt.Tolerance, toc);
 end
 results = cat(1, results{:});
-save(fullfile(outdir, 'evaluation.mat'), 'results', '-v7.3');
+    save(fullfile(outdir, 'evaluation.mat'), 'results', '-v7.3');
+end
 %==========================================================================
 plotRecall(results, model, fullfile(outdir, 'summary_recall.png'));
 plotSamples(results, model, fullfile(outdir, 'summary_samples.png'));
@@ -164,7 +180,7 @@ re = arrayfun(@(r) 100 * mean(r.firstrank.edge <= r.npts), results);
 rr = arrayfun(@(r) 100 * mean(r.firstrank.rand <= r.npts), results);
 barh(ax, 1:n, [rr re rn], 'grouped');
 ax.ColorOrder = [0.6 0.6 0.6; 0.15 0.4 0.8; 0.85 0.2 0.1];
-set(ax, 'YTick', 1:n, 'YTickLabel', names, 'YDir', 'reverse', 'TickLabelInterpreter', 'none');
+set(ax, 'YTick', 1:n, 'YTickLabel', names, 'YDir', 'reverse', 'TickLabelInterpreter', 'none'); ylim(ax, [0.5 n + 0.5]);
 xlim(ax, [0 100]); grid(ax, 'on');
 xlabel(ax, sprintf('user landmarks within %g voxels of a point (%%)', results(1).tolerance));
 legend(ax, {'random edge voxels', 'strongest edges', 'network'}, 'Location', 'southoutside', 'Orientation', 'horizontal');
@@ -172,7 +188,7 @@ title(ax, 'Landmarks found, same number of points');
 
 ax = nexttile(tl);
 barh(ax, 1:n, [results.npts]' ./ [results.tissuemm3]', 'FaceColor', [0.85 0.2 0.1]);
-set(ax, 'YTick', 1:n, 'YTickLabel', [], 'YDir', 'reverse'); grid(ax, 'on');
+set(ax, 'YTick', 1:n, 'YTickLabel', [], 'YDir', 'reverse'); ylim(ax, [0.5 n + 0.5]); grid(ax, 'on');
 for k = 1:n
     text(ax, results(k).npts / results(k).tissuemm3, k, sprintf('  %d', results(k).npts), 'FontSize', 8);
 end
