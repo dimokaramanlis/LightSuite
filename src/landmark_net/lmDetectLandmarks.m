@@ -1,5 +1,5 @@
 function [pts, H, edge] = lmDetectLandmarks(vol, model, varargin)
-%LMDETECTLANDMARKS Landmark point cloud of a 20 um volume.
+%LMDETECTLANDMARKS Landmark point cloud of a 20 um volume or image.
 %
 %   PTS = LMDETECTLANDMARKS(VOL, MODEL) finds, in the 3D volume VOL, the
 %   places where a user would put a landmark for atlas registration, and
@@ -17,6 +17,12 @@ function [pts, H, edge] = lmDetectLandmarks(vol, model, varargin)
 %   on the landmarks users placed, and returns every place that looks like
 %   one, which is many more than a user would click. Every point lies on an
 %   intensity edge of VOL.
+%
+%   VOL can also be a 2D image at 20 um per pixel (a section, or a plane of a
+%   volume). The same 3D network is applied to it: the image is repeated
+%   along the missing dimension (see LMPREDICTHEATMAP), which works for a
+%   network trained with 'ExtrudeFraction' > 0 in LMTRAINNETWORK. The table
+%   then has x, y, score, edge, nx, ny.
 %
 %   [PTS, H, EDGE] = ... also returns the heatmap and the edge map.
 %
@@ -49,7 +55,8 @@ parse(ip, varargin{:});
 opt = ip.Results;
 assert(~isnan(opt.Threshold) && ~isnan(opt.MinE), 'lmDetectLandmarks:notCalibrated', ...
     'The model has no detection defaults yet; pass ''Threshold'' and ''MinE''.');
-assert(ndims(vol) == 3, 'lmDetectLandmarks:dims', 'VOL must be a 3D volume.');
+assert(ismember(ndims(vol), [2 3]) && all(size(vol) > 1), 'lmDetectLandmarks:dims', ...
+    'VOL must be a 3D volume or a 2D image.');
 
 if opt.Verbose, fprintf('Normalizing and finding edges... '); tic; end
 x    = lmNormalizeVolume(vol);
