@@ -138,22 +138,29 @@ ival   = find(strcmp(index.split, 'val'));
 Dtrain = loadVolumes(index(itrain, :), opt);
 Dval   = loadVolumes(index(ival, :), opt);
 fprintf('%d training, %d validation volumes, %.0f s.\n', numel(Dtrain), numel(Dval), toc);
+if isempty(Dval)
+    % no validation samples (click-level split): monitor on fixed slices of
+    % every fifth training volume instead
+    Dval = Dtrain(1:5:end);
+end
 
 % The density counts how many users marked a place, so its level depends on
-% how many users there are: some thirty brains (each counted twice, the atlas
-% being mirrored) against a handful of cords. Scale the cords up so that
-% "most users mark this" reaches the same target value in both.
-nbrain = nnz(strcmp({Dtrain.kind}, 'brain'));
+% how many users there are. 'WeakAmplitude' is defined for the 31 brains the
+% network was first developed on; with more or fewer users the amplitude is
+% scaled so that "this fraction of users mark this" keeps the same target
+% value. Brains and sectioned brains share the brain atlas, where each user
+% counts twice (mirrored); cords have their own, unmirrored.
+nref   = 31;
+nbrain = nnz(ismember({Dtrain.kind}, {'brain', 'section'}));
 ncord  = nnz(strcmp({Dtrain.kind}, 'cord'));
-if nbrain > 0 && ncord > 0
-    for ii = find(startsWith({Dtrain.kind}, 'cord'))
-        Dtrain(ii).weakscale = 2 * nbrain / ncord;
-    end
-    for ii = find(startsWith({Dval.kind}, 'cord'))
-        Dval(ii).weakscale = 2 * nbrain / ncord;
-    end
-    fprintf('Cord density scaled by %.1f (%d brains, %d cords).\n', 2 * nbrain / ncord, nbrain, ncord);
+for ii = 1:numel(Dtrain)
+    Dtrain(ii).weakscale = kindScale(Dtrain(ii).kind, nref, nbrain, ncord);
 end
+for ii = 1:numel(Dval)
+    Dval(ii).weakscale = kindScale(Dval(ii).kind, nref, nbrain, ncord);
+end
+fprintf('Density scale: brains %.2f (%d users), cords %.1f (%d users).\n', ...
+    kindScale('brain', nref, nbrain, ncord), nbrain, kindScale('cord', nref, nbrain, ncord), ncord);
 
 kindid  = cellfun(@(k) find(strcmp(kinds, k)), {Dtrain.kind});
 kw      = opt.KindWeights(:)';
@@ -260,6 +267,14 @@ D = struct('name', {}, 'kind', {}, 'R0', {}, 'xq', {}, 'pos', {}, 'ign', {}, 'we
     'weakscale', {}, 'centres', {}, 'ignradius', {}, 'tissueq', {}, 'secA', {});
 for ii = 1:height(tab)
     S = load(tab.file{ii}, 'xq', 'snap', 'issnapped', 'pts', 'ignore');
+    % landmarks held out for validation or testing (click-level split) are
+    % neither positives nor negatives here
+    istrain = true(size(S.pts, 1), 1);
+    if ismember('clicksplit', who('-file', tab.file{ii}))
+        O       = load(tab.file{ii}, 'clicksplit');
+        istrain = O.clicksplit == 1;
+    end
+    use  = S.issnapped & istrain;       % positives: on an edge, and for training
     d = struct();
     d.name = tab.name{ii};
     d.kind = tab.kind{ii};
@@ -275,12 +290,12 @@ for ii = 1:height(tab)
         % [x y k dz]: pixel, section, distance from the section's plane
         O      = load(tab.file{ii}, 'secA');
         d.secA = O.secA;
-        d.pos  = [S.snap(S.issnapped, :), zeros(nnz(S.issnapped), 1)];
-        d.ign  = [S.ignore; S.pts(~S.issnapped, :), zeros(nnz(~S.issnapped), 1)];
+        d.pos  = [S.snap(use, :), zeros(nnz(use), 1)];
+        d.ign  = [S.ignore; S.pts(~use, :), zeros(nnz(~use), 1)];
     else
-        d.pos  = S.snap(S.issnapped, :);
+        d.pos  = S.snap(use, :);
         % landmarks with no edge in reach are left out of the loss altogether
-        d.ign  = [S.ignore; S.pts(~S.issnapped, :)];
+        d.ign  = [S.ignore; S.pts(~use, :)];
     end
     d.weakscale = 1;                    % set per kind of sample once all are loaded
     d.centres = d.pos;                  % where landmark-centred slices are drawn
@@ -355,6 +370,15 @@ if isempty(p)
 end
 s = p(:, 3) == k;
 q = [p(s, 1:2), 1 + p(s, 4)];
+end
+
+%--------------------------------------------------------------------------
+function s = kindScale(kind, nref, nbrain, ncord)
+if startsWith(kind, 'cord')
+    s = 2 * nref / max(ncord, 1);
+else
+    s = nref / max(nbrain, 1);
+end
 end
 
 %--------------------------------------------------------------------------

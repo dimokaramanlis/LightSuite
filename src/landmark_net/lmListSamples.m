@@ -21,7 +21,14 @@ function samples = lmListSamples(dataroot, varargin)
 %     'WorkRoot'  folder with one subfolder per mouse, <WorkRoot>/<mouse>/Anatomy,
 %                 searched for the elastix point file that LMBRAINCLICKS falls
 %                 back on (default '').
-%     'SliceRoot' folder searched (three levels deep) for brains that were
+%     'ExtraBrains' cell array of registration folders of further light-sheet
+%                 brains (each with atlas2histology_tform.mat,
+%                 transform_params.mat, bspline_atlas_to_samp_20um.txt and
+%                 the 20 um registration volume). The animal's name is
+%                 taken from the path (e.g. YX068); an animal already
+%                 listed is skipped. With one volume per channel, the
+%                 channel the registration ran on is used.
+%     'SliceRoot' folder, or cell array of folders, searched (three levels deep) for brains that were
 %                 physically sectioned and registered with the slice module
 %                 (default '': none). These are listed with kind 'section':
 %
@@ -50,7 +57,8 @@ function samples = lmListSamples(dataroot, varargin)
 
 ip = inputParser;
 addParameter(ip, 'WorkRoot', '', @(x) ischar(x) || isstring(x));
-addParameter(ip, 'SliceRoot', '', @(x) ischar(x) || isstring(x));
+addParameter(ip, 'SliceRoot', '', @(x) ischar(x) || isstring(x) || iscell(x));
+addParameter(ip, 'ExtraBrains', {}, @iscell);
 parse(ip, varargin{:});
 workroot = char(ip.Results.WorkRoot);
 
@@ -106,9 +114,42 @@ for ii = 1:numel(dd)
         'volfile', '', 'work', '', 'clickfile', '', 'imgsource', ''); %#ok<AGROW>
 end
 %--------------------------------------------------------------------------
-sliceroot = char(ip.Results.SliceRoot);
-if ~isempty(sliceroot)
-    samples = [samples, listSliceSamples(sliceroot)];
+% registered light-sheet brains given by their registration folder
+for ee = 1:numel(ip.Results.ExtraBrains)
+    folder = char(ip.Results.ExtraBrains{ee});
+    name   = regexp(folder, '(AM|AV|DK|YX|CGF)\d+', 'match', 'once');
+    if isempty(name) || any(strcmp({samples.name}, name)) || ...
+            ~exist(fullfile(folder, 'atlas2histology_tform.mat'), 'file') || ...
+            ~exist(fullfile(folder, 'transform_params.mat'), 'file') || ...
+            ~exist(fullfile(folder, 'bspline_atlas_to_samp_20um.txt'), 'file')
+        continue
+    end
+    vf = dir(fullfile(folder, 'sample_register_20um.tif'));
+    if isempty(vf)
+        % several channels: the one the registration ran on
+        chan = 1;
+        rf   = fullfile(folder, 'regopts.mat');
+        if exist(rf, 'file')
+            R = load(rf);
+            if isfield(R, 'opts') && isfield(R.opts, 'channelforregister')
+                chan = R.opts.channelforregister;
+            end
+        end
+        vf = dir(fullfile(folder, sprintf('chan_%d_sample_register_20um.tif', chan)));
+    end
+    if isempty(vf)
+        continue
+    end
+    samples(end+1) = struct('name', name, 'kind', 'brain', 'folder', folder, ...
+        'volfile', fullfile(folder, vf(1).name), 'work', folder, 'clickfile', '', 'imgsource', ''); %#ok<AGROW>
+end
+%--------------------------------------------------------------------------
+sliceroots = cellstr(ip.Results.SliceRoot);
+for rr = 1:numel(sliceroots)
+    if isempty(sliceroots{rr}), continue; end
+    new = listSliceSamples(sliceroots{rr});
+    new = new(~ismember({new.name}, {samples(strcmp({samples.kind}, 'section')).name}));
+    samples = [samples, new]; %#ok<AGROW>
 end
 %--------------------------------------------------------------------------
 [~, isort] = sort(lower({samples.name}));

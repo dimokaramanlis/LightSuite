@@ -7,9 +7,11 @@ function res = lmEvaluateSample(model, file, outdir, varargin)
 %
 %     <name>_points.csv   the point cloud at the model's default threshold
 %                         (';' separated: x;y;z;score;edge;nx;ny;nz)
-%     <name>_slices.png   the three planes with most user landmarks: volume,
-%                         user landmarks, detected points, heatmap
-%     <name>_cloud.png    the whole point cloud in three projections
+%     <name>_saliency.png, <name>_points.png, <name>_cloud.png
+%                         the figures of LMPLOTSALIENCY: the saliency map
+%                         and the detected points on several coronal,
+%                         horizontal and sagittal planes, and the whole
+%                         cloud in three projections
 %
 %   RES holds the numbers behind the summary figures of LMEVALUATE:
 %
@@ -36,6 +38,7 @@ function res = lmEvaluateSample(model, file, outdir, varargin)
 ip = inputParser;
 addParameter(ip, 'Tolerance', 6, @(x) isscalar(x) && x > 0);
 addParameter(ip, 'Plots', true, @(x) islogical(x) || isscalar(x));
+addParameter(ip, 'ClickSet', 'test', @(x) any(strcmp(x, {'all', 'train', 'val', 'test'})));
 parse(ip, varargin{:});
 opt = ip.Results;
 if ~exist(outdir, 'dir')
@@ -60,14 +63,31 @@ res.tissuemm3 = nnz(tissue) * 0.02^3;
 clear x
 %--------------------------------------------------------------------------
 % the landmarks to compare against
+% An atlas is scored on the landmarks held out of its labels; a sample on
+% its own. In a dataset split by click, 'ClickSet' picks which of a sample's
+% landmarks: the test ones by default, since the training ones were shown.
+trainclicks = zeros(0, 3);
+res.clickset = 'all';
 if isstruct(S.held)
-    clicks = [S.held.val.pts; S.held.test.pts];
-    snap   = [S.held.val.snap; S.held.test.snap];
-    issn   = [S.held.val.issnapped; S.held.test.issnapped];
-    Esn    = [S.held.val.Esnap; S.held.test.Esnap];
-    res.split = 'held-out';
+    sets = {'val', 'test'};
+    if any(strcmp(opt.ClickSet, sets)), sets = {opt.ClickSet}; end
+    hs     = cellfun(@(f) S.held.(f), sets);
+    clicks = cat(1, hs.pts);       snap = cat(1, hs.snap);
+    issn   = cat(1, hs.issnapped); Esn  = cat(1, hs.Esnap);
+    res.split    = 'held-out';
+    res.clickset = strjoin(sets, '+');
+    trainclicks  = S.pts;
 else
-    clicks = S.pts; snap = S.snap; issn = S.issnapped; Esn = S.Esnap;
+    sel = true(size(S.pts, 1), 1);
+    if isfield(S, 'clicksplit') && numel(unique(S.clicksplit)) > 1
+        code = struct('train', 1, 'val', 2, 'test', 3);
+        if isfield(code, opt.ClickSet)
+            sel = S.clicksplit == code.(opt.ClickSet);
+            res.clickset = opt.ClickSet;
+        end
+        trainclicks = S.pts(S.clicksplit == 1, :);
+    end
+    clicks = S.pts(sel, :); snap = S.snap(sel, :); issn = S.issnapped(sel); Esn = S.Esnap(sel);
 end
 res.clicks = struct('pts', clicks, 'snap', snap, 'issnapped', issn, 'Esnap', Esn);
 %--------------------------------------------------------------------------
@@ -107,9 +127,28 @@ res.recall = mean(res.firstrank.net <= res.npts);
 [~, dnn] = knnsearch(res.ranked.net(keep, 1:3), clicks);
 res.clickdist = dnn;
 %--------------------------------------------------------------------------
+% the same for the landmarks the network was trained on
+res.recalltrain = NaN;
+if ~isempty(trainclicks) && any(keep)
+    [~, dtr] = knnsearch(res.ranked.net(keep, 1:3), trainclicks);
+    res.recalltrain = mean(dtr <= opt.Tolerance);
+end
+%--------------------------------------------------------------------------
 if opt.Plots
-    plotSlices(S.name, xin, H, clicks, res.pts, fullfile(outdir, [S.name '_slices.png']), res);
-    plotCloud(S.name, size(xin), clicks, res.pts, fullfile(outdir, [S.name '_cloud.png']), res);
+    % figures in atlas orientation, so the three views are the anatomical ones
+    vn = {'coronal', 'horizontal', 'sagittal'};
+    if startsWith(S.kind, 'cord')
+        vn = {'longitudinal, dim 1', 'longitudinal, dim 2', 'transverse'};
+    end
+    pc = res.pts;
+    if height(pc) > 0
+        q = lmOrient([pc.x pc.y pc.z], permvec, 'points2canon', size(S.xq));
+        pc.x = q(:, 1); pc.y = q(:, 2); pc.z = q(:, 3);
+    end
+    shown = lmOrient([clicks; trainclicks], permvec, 'points2canon', size(S.xq));
+    lmPlotSaliency(lmOrient(xin, permvec), lmOrient(H, permvec), pc, shown, fullfile(outdir, S.name), ...
+        'ViewNames', vn, 'Name', sprintf('%s (%s): %d points, %.0f%% of %d %s landmarks within %g voxels', ...
+        S.name, S.kind, res.npts, 100 * res.recall, size(clicks, 1), res.clickset, opt.Tolerance));
 end
 end
 
@@ -128,78 +167,3 @@ for k = 1:numel(idx)
 end
 end
 
-%--------------------------------------------------------------------------
-function plotSlices(name, xin, H, clicks, pts, fn, res)
-f  = figure('Visible', 'off', 'Position', [0 0 2600 1700], 'Color', 'w');
-tl = tiledlayout(f, 2, 3, 'TileSpacing', 'compact', 'Padding', 'compact');
-arr = clicks(:, [2 1 3]);                         % [dim1 dim2 dim3]
-par = [pts.y pts.x pts.z];
-hmax = max(quantile(H(1:53:end), 0.9995), 1e-3);
-dimname = {'rows', 'columns', 'planes'};
-% dot colour = score, low (blue) to high (red), on the image's own grey scale
-cmap   = turbo(256);
-dotcol = zeros(height(pts), 3);
-if height(pts) > 0
-    cl     = [min(pts.score) max(quantile(pts.score, 0.98), min(pts.score) + eps)];
-    dotcol = cmap(round(1 + 255 * min(max((pts.score - cl(1)) / (cl(2) - cl(1)), 0), 1)), :);
-end
-for idim = 1:3
-    sidx = mode(round(arr(:, idim)));
-    oth  = setdiff(1:3, idim);
-    switch idim
-        case 1, im = squeeze(xin(sidx, :, :)); hm = squeeze(max(H(max(sidx-1,1):min(sidx+1,end), :, :), [], 1));
-        case 2, im = squeeze(xin(:, sidx, :)); hm = squeeze(max(H(:, max(sidx-1,1):min(sidx+1,end), :), [], 2));
-        case 3, im = xin(:, :, sidx);          hm = max(H(:, :, max(sidx-1,1):min(sidx+1,end)), [], 3);
-    end
-    selc = abs(arr(:, idim) - sidx) <= 2;
-    selp = abs(par(:, idim) - sidx) <= 1.5;
-    lim  = double([0 max(quantile(im(:), 0.998), 0.5)]);
-
-    ax = nexttile(tl, idim);
-    imagesc(ax, im, lim); colormap(ax, gray); axis(ax, 'image', 'off'); hold(ax, 'on');
-    scatter(ax, par(selp, oth(2)), par(selp, oth(1)), 14, dotcol(selp, :), 'filled', 'MarkerEdgeColor', 'none');
-    plot(ax, arr(selc, oth(2)), arr(selc, oth(1)), 'o', 'Color', [0 1 0], 'MarkerSize', 11, 'LineWidth', 1.3);
-    title(ax, sprintf('%s, %s = %d: detected points within 1.5 voxels (dots), user landmarks within 2 (green circles)', ...
-        name, dimname{idim}, sidx), 'Interpreter', 'none', 'FontSize', 9);
-
-    ax2 = nexttile(tl, 3 + idim);
-    g   = mat2gray(im, lim) * 0.6;
-    a   = min(hm / hmax, 1);
-    image(ax2, cat(3, g + (1 - g) .* a, g .* (1 - 0.6 * a), g .* (1 - a)));
-    axis(ax2, 'image', 'off'); hold(ax2, 'on');
-    plot(ax2, arr(selc, oth(2)), arr(selc, oth(1)), 'o', 'Color', [0 1 0], 'MarkerSize', 11, 'LineWidth', 1.3);
-    title(ax2, sprintf('network heatmap (red, saturates at %.3f), max over 3 slices', hmax), 'FontSize', 9);
-end
-title(tl, sprintf('%s (%s, %s): %d points, %d user landmarks, %.0f%% of them within %g voxels of a point', ...
-    name, res.kind, res.split, res.npts, size(clicks, 1), 100 * res.recall, res.tolerance), 'Interpreter', 'none');
-exportgraphics(f, fn, 'Resolution', 110);
-close(f);
-end
-
-%--------------------------------------------------------------------------
-function plotCloud(name, sz, clicks, pts, fn, res)
-f  = figure('Visible', 'off', 'Position', [0 0 2400 900], 'Color', 'w');
-tl = tiledlayout(f, 1, 3, 'TileSpacing', 'compact', 'Padding', 'compact');
-P  = [pts.x pts.y pts.z];
-lab = {'x (columns)', 'y (rows)', 'z (planes)'};
-lims = sz([2 1 3]);
-pairs = [1 2; 3 2; 1 3];
-[~, io] = sort(pts.score);
-for k = 1:3
-    a = pairs(k, 1); b = pairs(k, 2);
-    ax = nexttile(tl);
-    scatter(ax, P(io, a), P(io, b), 3, pts.score(io), 'filled'); hold(ax, 'on');
-    plot(ax, clicks(:, a), clicks(:, b), 'o', 'Color', [0 0.75 0], 'MarkerSize', 4, 'LineWidth', 0.8);
-    axis(ax, 'equal'); xlim(ax, [0 lims(a)]); ylim(ax, [0 lims(b)]);
-    set(ax, 'YDir', 'reverse', 'Color', [0.1 0.1 0.1]);
-    xlabel(ax, lab{a}); ylabel(ax, lab{b}); colormap(ax, turbo);
-    if ~isempty(pts.score)
-        clim(ax, [min(pts.score) max(quantile(pts.score, 0.98), min(pts.score) + eps)]);
-    end
-end
-cb = colorbar(ax); cb.Label.String = 'score';
-title(tl, sprintf('%s (%s, %s): %d points (colour = score), user landmarks in green; voxels of 20 um', ...
-    name, res.kind, res.split, res.npts), 'Interpreter', 'none');
-exportgraphics(f, fn, 'Resolution', 110);
-close(f);
-end

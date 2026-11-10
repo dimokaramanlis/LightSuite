@@ -57,6 +57,15 @@ function results = lmEvaluate(datasetdir, modelfile, outdir, varargin)
 %                     least MinDist = 4 voxels apart, so a tighter tolerance
 %                     cannot be met everywhere)
 %
+%     'Samples'       names of the volumes to run, instead of 'Splits'
+%     'CalibrationSamples'  for a dataset split by click (LMBUILDDATASET,
+%                     'SplitBy'), which has no validation animals: the
+%                     threshold is set on the validation landmarks of this
+%                     many brains, spread over the list (default 8). The
+%                     volumes are then scored on their test landmarks, and
+%                     the recall on their training landmarks is reported
+%                     next to it.
+%
 %   See also LMEVALUATESAMPLE, LMTRAINNETWORK, LMDETECTLANDMARKS.
 
 ip = inputParser;
@@ -66,6 +75,8 @@ addParameter(ip, 'EdgeQuantile', 0.02, @(x) isscalar(x) && x >= 0 && x < 1);
 addParameter(ip, 'Tolerance', 6, @(x) isscalar(x) && x > 0);
 addParameter(ip, 'Calibrate', true, @(x) islogical(x) || isscalar(x));
 addParameter(ip, 'UseSaved', false, @(x) islogical(x) || isscalar(x));
+addParameter(ip, 'Samples', {}, @iscell);
+addParameter(ip, 'CalibrationSamples', 8, @(x) isscalar(x) && x >= 1);
 parse(ip, varargin{:});
 opt = ip.Results;
 if ~exist(outdir, 'dir')
@@ -96,11 +107,20 @@ fprintf('MinE = %.4f (the weakest %.0f%% of training landmark edges fall below i
     model.detect.MinE, 100 * opt.EdgeQuantile);
 
 ival = find(strcmp(index.split, 'val') & ~isatlas)';
+calset = 'all';
+if isempty(ival)
+    % no validation animals: the dataset was split by click. Calibrate on
+    % the validation clicks of a spread of the brains instead.
+    ib     = find(strcmp(index.kind, 'brain'))';
+    ival   = ib(unique(round(linspace(1, numel(ib), min(opt.CalibrationSamples, numel(ib))))));
+    calset = 'val';
+end
 assert(~isempty(ival), 'lmEvaluate:noValidation', 'The dataset has no validation samples.');
 fprintf('Calibrating the threshold on %d validation samples...\n', numel(ival));
 foundat = [];
 for k = 1:numel(ival)
-    r  = lmEvaluateSample(model, index.file{ival(k)}, outdir, 'Tolerance', opt.Tolerance, 'Plots', false);
+    r  = lmEvaluateSample(model, index.file{ival(k)}, outdir, 'Tolerance', opt.Tolerance, 'Plots', false, ...
+        'ClickSet', calset);
     % score the threshold must not exceed for each landmark to be found:
     % that of the first ranked point within tolerance of it (-Inf if none)
     fr = r.firstrank.net;
@@ -121,7 +141,11 @@ fprintf('Threshold = %.4f (recovers %.0f%% of validation landmarks), stored in %
 end
 %==========================================================================
 % 2. evaluation
-irun = find(ismember(index.split, opt.Splits) | isatlas)';
+if ~isempty(opt.Samples)
+    irun = find(ismember(index.name, opt.Samples))';
+else
+    irun = find(ismember(index.split, opt.Splits) | isatlas)';
+end
 savedfile = fullfile(outdir, 'evaluation.mat');
 if opt.UseSaved && exist(savedfile, 'file')
     R = load(savedfile);
@@ -130,11 +154,12 @@ else
 results = cell(numel(irun), 1);
 for k = 1:numel(irun)
     tic;
-    results{k} = lmEvaluateSample(model, index.file{irun(k)}, outdir, 'Tolerance', opt.Tolerance);
+    results{k} = lmEvaluateSample(model, index.file{irun(k)}, outdir, 'Tolerance', opt.Tolerance, ...
+        'ClickSet', 'test');
     r = results{k};
-    fprintf('%-12s %-10s %-8s %6d points (%.0f /mm^3), %4d landmarks, %.1f%% within %g voxels  [%.0f s]\n', ...
-        r.name, r.kind, r.split, r.npts, r.npts / r.tissuemm3, size(r.clicks.pts, 1), ...
-        100 * r.recall, opt.Tolerance, toc);
+    fprintf('%-12s %-10s %6d points (%.0f /mm^3), %4d %s landmarks, %.1f%% within %g voxels; training landmarks %.1f%%  [%.0f s]\n', ...
+        r.name, r.kind, r.npts, r.npts / r.tissuemm3, size(r.clicks.pts, 1), r.clickset, ...
+        100 * r.recall, opt.Tolerance, 100 * r.recalltrain, toc);
 end
 results = cat(1, results{:});
     save(fullfile(outdir, 'evaluation.mat'), 'results', '-v7.3');
@@ -165,7 +190,7 @@ end
 %==========================================================================
 function plotRecall(results, model, fn)
 n  = numel(results);
-nc = min(n, 5);
+nc = min(n, 8);
 nr = ceil(n / nc);
 f  = figure('Visible', 'off', 'Position', [0 0 440 * nc 360 * nr + 60], 'Color', 'w');
 tl = tiledlayout(f, nr, nc, 'TileSpacing', 'compact', 'Padding', 'compact');
@@ -240,7 +265,7 @@ end
 %--------------------------------------------------------------------------
 function plotEdges(results, model, fn)
 n  = numel(results);
-nc = min(n, 5);
+nc = min(n, 8);
 nr = ceil(n / nc);
 f  = figure('Visible', 'off', 'Position', [0 0 440 * nc 330 * nr + 60], 'Color', 'w');
 tl = tiledlayout(f, nr, nc, 'TileSpacing', 'compact', 'Padding', 'compact');

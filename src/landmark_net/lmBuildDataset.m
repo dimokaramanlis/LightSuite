@@ -73,6 +73,21 @@ function index = lmBuildDataset(dataroot, outdir, varargin)
 %                   (default {'YX029'}).
 %     'SliceVal'    names of the section samples used for validation
 %                   (default {}).
+%     'ExtraBrains' passed to LMLISTSAMPLES: registration folders of further
+%                   light-sheet brains.
+%     'SplitBy'     'animal' (default): whole samples are training, validation
+%                   or test, as named in 'Test' and 'Val'. 'click': every
+%                   sample is a training sample, and its landmarks are
+%                   divided at random into training, validation and test
+%                   ('ClickFractions', default [0.8 0.1 0.1]; 'Seed'). The
+%                   network then sees the images of every animal. A
+%                   held-out landmark is not a positive, is not counted
+%                   as a negative in its own sample, and its atlas partner
+%                   is kept out of the pooled landmarks of all other
+%                   samples and of the atlas, so finding it is not a
+%                   matter of having been shown it. Every file stores
+%                   'clicksplit' (1 training, 2 validation, 3 test) for
+%                   its landmarks.
 %     'Kinds'       which files to (re)write, any of 'brain', 'cord', 'atlas',
 %                   'section' (default all). With fewer than all, the rows of
 %                   the other kinds are kept from the existing OUTDIR/index.mat
@@ -95,7 +110,11 @@ ip = inputParser;
 addParameter(ip, 'WorkRoot', '', @(x) ischar(x) || isstring(x));
 addParameter(ip, 'Test', {'DK028', 'YX009', 'YX019', 'YX031', 'YX045', 'YX049', 'cord05'}, @iscell);
 addParameter(ip, 'Val',  {'DK026', 'YX012', 'YX027', 'YX056'}, @iscell);
-addParameter(ip, 'SliceRoot', '', @(x) ischar(x) || isstring(x));
+addParameter(ip, 'SliceRoot', '', @(x) ischar(x) || isstring(x) || iscell(x));
+addParameter(ip, 'ExtraBrains', {}, @iscell);
+addParameter(ip, 'SplitBy', 'animal', @(x) any(strcmp(x, {'animal', 'click'})));
+addParameter(ip, 'ClickFractions', [0.8 0.1 0.1], @(x) numel(x) == 3 && abs(sum(x) - 1) < 1e-9);
+addParameter(ip, 'Seed', 1, @isscalar);
 addParameter(ip, 'SliceTest', {'YX029'}, @iscell);
 addParameter(ip, 'SliceVal', {}, @iscell);
 addParameter(ip, 'Kinds', {'brain', 'cord', 'atlas', 'section'}, @iscell);
@@ -109,11 +128,14 @@ kinds = cellfun(@(k) validatestring(k, {'brain', 'cord', 'atlas', 'section'}), o
 if ~exist(outdir, 'dir')
     mkdir(outdir);
 end
-S  = lmListSamples(dataroot, 'WorkRoot', opt.WorkRoot, 'SliceRoot', opt.SliceRoot);
+S  = lmListSamples(dataroot, 'WorkRoot', opt.WorkRoot, 'SliceRoot', opt.SliceRoot, ...
+    'ExtraBrains', opt.ExtraBrains);
+byclick = strcmp(opt.SplitBy, 'click');
 ns = numel(S);
 assert(ns > 0, 'lmBuildDataset:noSamples', 'No samples found under %s.', dataroot);
 named = [opt.Test opt.Val];
-if ~isempty(char(opt.SliceRoot))
+if byclick, named = {}; end
+if ~isempty(opt.SliceRoot) && ~byclick
     named = [named opt.SliceTest opt.SliceVal];
 end
 missing = setdiff(named, {S.name});
@@ -123,6 +145,9 @@ assert(isempty(missing), 'lmBuildDataset:unknownSample', ...
 split = repmat({'train'}, ns, 1);
 split(ismember({S.name}, [opt.Val opt.SliceVal]))  = {'val'};
 split(ismember({S.name}, [opt.Test opt.SliceTest])) = {'test'};
+if byclick
+    split(:) = {'train'};                   % every sample is trained on; its clicks are split
+end
 isbrain = strcmp({S.kind}, 'brain')';
 issec   = strcmp({S.kind}, 'section')';
 %==========================================================================
@@ -143,6 +168,22 @@ for ii = 1:ns
     end
 end
 %==========================================================================
+% which split every landmark belongs to: 1 training, 2 validation, 3 test.
+% By animal, all landmarks of a sample share its split. By click, the
+% landmarks of every sample are divided at random.
+csplit = cell(ns, 1);
+code   = struct('train', 1, 'val', 2, 'test', 3);
+for ii = 1:ns
+    n = size(samplepts{ii}, 1);
+    if byclick
+        rs = RandStream('mt19937ar', 'Seed', opt.Seed + sum(double(S(ii).name)));
+        r  = rand(rs, n, 1);
+        csplit{ii} = 1 + (r > opt.ClickFractions(1)) + (r > sum(opt.ClickFractions(1:2)));
+    else
+        csplit{ii} = code.(split{ii}) * ones(n, 1);
+    end
+end
+%==========================================================================
 % 2. the atlas volumes and the pooled atlas landmarks
 tv         = niftiread(which('average_template_10.nii.gz'));
 brainatlas = imresize3(tv, 0.5);
@@ -153,13 +194,18 @@ szb = size(brainatlas);
 iscord = strcmp({S.kind}, 'cord')';
 pool = struct();
 for sp = {'train', 'val', 'test'}
-    ib = isbrain & strcmp(split, sp{1});
-    ic = iscord & strcmp(split, sp{1});
-    is = issec & strcmp(split, sp{1});
-    pool.brain.(sp{1})   = inBounds(mirrored(cat(1, atlaspts{ib}), szb), szb);
-    pool.cord.(sp{1})    = inBounds(cat(1, atlaspts{ic}), size(cordatlas));
+    c  = code.(sp{1});
+    pb = cell(ns, 1); pc = cell(ns, 1); ps = cell(ns, 1);
+    for ii = 1:ns
+        a = atlaspts{ii}(csplit{ii} == c, :);
+        % landmarks on the brain atlas: light-sheet brains and sectioned
+        % brains alike, since both users clicked on the same template
+        if iscord(ii), pc{ii} = a; else, pb{ii} = a; end
+    end
+    pool.brain.(sp{1})   = inBounds(mirrored(cat(1, pb{:}), szb), szb);
+    pool.cord.(sp{1})    = inBounds(cat(1, pc{:}), size(cordatlas));
     % section samples: all brain users plus all section users
-    pool.section.(sp{1}) = [pool.brain.(sp{1}); inBounds(mirrored(cat(1, atlaspts{is}), szb), szb)];
+    pool.section.(sp{1}) = [pool.brain.(sp{1}); inBounds(mirrored(cat(1, ps{:}), szb), szb)];
 end
 fba = fullfile(outdir, 'atlas_brain.mat');
 if ~ismember('atlas', kinds) && exist(fba, 'file')
@@ -227,7 +273,7 @@ parfor (jj = 1:numel(iv), opt.Workers)
     f = fullfile(outdir, [S(ii).name '.mat']);
     [pv, R0]  = lmSampleOrientation(S(ii).kind, S(ii).folder);
     stats{jj} = writeSample(f, vol, samplepts{ii}, ignore{ii}, [], ...
-        S(ii).name, S(ii).kind, split{ii}, snapr, pv, R0);
+        S(ii).name, S(ii).kind, split{ii}, snapr, pv, R0, csplit{ii});
     files{jj} = f;
 end
 rows = cell(0, 1);
@@ -241,7 +287,7 @@ for ii = find(dokind & issec)'
     secA = sectionRotations(S(ii).folder, atlaspts{ii}, samplepts{ii}, size(img, 3));
     f    = fullfile(outdir, [S(ii).name '.mat']);
     st   = writeSections(f, img, samplepts{ii}, ignore{ii}, atlaspts{ii}, secA, ...
-        S(ii).name, split{ii}, snapr, clickinfo{ii}, imginfo);
+        S(ii).name, split{ii}, snapr, clickinfo{ii}, imginfo, csplit{ii});
     rows{end+1, 1} = indexRow(S(ii).name, 'section', split{ii}, st, ownresid(ii)); %#ok<AGROW>
 end
 
@@ -250,11 +296,11 @@ if ismember('atlas', kinds)
     held = struct('val', pool.brain.val, 'test', pool.brain.test);
     fba  = fullfile(outdir, 'atlas_brain.mat');
     sba  = writeSample(fba, brainatlas, pool.brain.train, zeros(0, 3), held, ...
-        'atlas_brain', 'brainatlas', 'train', snapr, [1 2 3], eye(3));
+        'atlas_brain', 'brainatlas', 'train', snapr, [1 2 3], eye(3), ones(size(pool.brain.train, 1), 1));
     held = struct('val', pool.cord.val, 'test', pool.cord.test);
     fca  = fullfile(outdir, 'atlas_cord.mat');
     sca  = writeSample(fca, cordatlas, pool.cord.train, zeros(0, 3), held, ...
-        'atlas_cord', 'cordatlas', 'train', snapr, [1 2 3], eye(3));
+        'atlas_cord', 'cordatlas', 'train', snapr, [1 2 3], eye(3), ones(size(pool.cord.train, 1), 1));
     rows{end+1, 1} = indexRow('atlas_brain', 'brainatlas', 'train', sba, NaN);
     rows{end+1, 1} = indexRow('atlas_cord', 'cordatlas', 'train', sca, NaN);
 end
@@ -312,7 +358,7 @@ end
 end
 
 %--------------------------------------------------------------------------
-function st = writeSections(file, img, pts, ignore, atlaspts, secA, name, split, snapr, clickinfo, imgsource) %#ok<INUSD>
+function st = writeSections(file, img, pts, ignore, atlaspts, secA, name, split, snapr, clickinfo, imgsource, clicksplit) %#ok<INUSD>
 % one page per section, each normalized and edge-mapped on its own
 Nsec = size(img, 3);
 xq   = zeros(size(img), 'uint16');
@@ -348,13 +394,13 @@ permvec = [1 2 3];
 R0      = eye(3);
 save(file, 'xq', 'pts', 'snap', 'snapdist', 'Esnap', 'issnapped', 'ignore', 'held', ...
     'name', 'kind', 'split', 'norminfo', 'volsize', 'Eridgeq', 'permvec', 'R0', ...
-    'atlaspts', 'secA', 'clickinfo', 'imgsource', '-v7.3', '-nocompression');
+    'atlaspts', 'secA', 'clickinfo', 'imgsource', 'clicksplit', '-v7.3', '-nocompression');
 st = struct('file', file, 'npts', size(pts, 1), 'fracsnapped', mean(issnapped), ...
     'mediansnap', median(snapdist(issnapped)), 'volsize', volsize);
 end
 
 %==========================================================================
-function st = writeSample(file, vol, pts, ignore, held, name, kind, split, snapr, permvec, R0) %#ok<INUSD>
+function st = writeSample(file, vol, pts, ignore, held, name, kind, split, snapr, permvec, R0, clicksplit) %#ok<INUSD>
 [x, norminfo] = lmNormalizeVolume(vol);
 clear vol
 edge = lmEdgeMap(x);
@@ -374,7 +420,7 @@ Er = edge.E(edge.ridge);
 Eridgeq = quantile(Er(1:max(1, floor(numel(Er) / 2e5)):end), 0:0.01:1);
 volsize = size(xq);
 save(file, 'xq', 'pts', 'snap', 'snapdist', 'Esnap', 'issnapped', 'ignore', 'held', ...
-    'name', 'kind', 'split', 'norminfo', 'volsize', 'Eridgeq', 'permvec', 'R0', '-v7.3', '-nocompression');
+    'name', 'kind', 'split', 'norminfo', 'volsize', 'Eridgeq', 'permvec', 'R0', 'clicksplit', '-v7.3', '-nocompression');
 st = struct('file', file, 'npts', size(pts, 1), 'fracsnapped', mean(issnapped), ...
     'mediansnap', median(snapdist(issnapped)), 'volsize', volsize);
 end
