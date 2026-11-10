@@ -24,9 +24,17 @@ modelfile  = fullfile(modeldir, 'landmark_net.mat');
 % user's landmarks into every other sample through the atlas, and splits
 % the samples by animal into training, validation and test.
 index = lmBuildDataset(dataroot, datasetdir, 'WorkRoot', workroot);
+%% 1b. Sectioned brains
+% Brains cut into physical sections and registered with the slice module,
+% with the landmarks users placed on the sections. Added to the dataset
+% above without touching its files ('Kinds'); one stack of 20 um sections
+% per brain. Leave out 'Kinds' to build everything in one go.
+sliceroot = 'D:\AnasBrains';                  % searched for slice-module registrations
+index = lmBuildDataset(dataroot, datasetdir, 'WorkRoot', workroot, ...
+    'SliceRoot', sliceroot, 'Kinds', {'section'});
 %% 2. Training
-% Slices along the three atlas planes, ResNet-18 encoder. About 1.5 hours on
-% an RTX A4000.
+% Slices along the three atlas planes, ResNet-18 encoder, plus whole
+% sections of the sectioned brains. About 1.5 hours on an RTX A4000.
 model = lmTrainNetwork(datasetdir, modeldir);
 %% 3. Calibration, evaluation and diagnostic figures
 % Sets the default threshold so that 90% of the validation users' landmarks
@@ -60,3 +68,17 @@ figure;
 imagesc(img); colormap gray; axis image off; hold on;
 scatter(pts2.x, pts2.y, 8, 'r', 'filled');
 title(sprintf('%d landmark candidates on one section', height(pts2)));
+%% 6. Points of a physical section
+% A section of a slice-module brain at 20 um (sample_register_20um.tif), with
+% the landmarks its user placed on it.
+secfolder = fullfile(sliceroot, 'YX029', 'lightsuite');
+secs      = lmSliceImages(secfolder);
+clicks    = lmSliceClicks(secfolder);
+k         = 40;
+pts3      = lmDetectLandmarks(secs(:, :, k), modelfile);
+
+figure;
+imagesc(secs(:, :, k)); colormap gray; axis image off; hold on;
+scatter(pts3.x, pts3.y, 8, 'r', 'filled');
+plot(clicks(clicks(:, 3) == k, 1), clicks(clicks(:, 3) == k, 2), 'go', 'MarkerSize', 8);
+title(sprintf('section %d: %d landmark candidates (red), user landmarks (green)', k, height(pts3)));

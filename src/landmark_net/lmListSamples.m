@@ -21,15 +21,41 @@ function samples = lmListSamples(dataroot, varargin)
 %     'WorkRoot'  folder with one subfolder per mouse, <WorkRoot>/<mouse>/Anatomy,
 %                 searched for the elastix point file that LMBRAINCLICKS falls
 %                 back on (default '').
+%     'SliceRoot' folder searched (three levels deep) for brains that were
+%                 physically sectioned and registered with the slice module
+%                 (default '': none). These are listed with kind 'section':
 %
-%   See also LMBUILDDATASET, LMBRAINCLICKS, LMCORDCLICKS.
+%       name       the animal: the folder holding the registration, or its
+%                  parent when the registration folder is called 'lightsuite*'
+%       folder     the registration folder: transform_params.mat with
+%                  'sliceids_in_sample_space', and elastix_forward/ with one
+%                  B-spline file per section
+%       clickfile  the landmark file: atlas2histology_tform.mat in the
+%                  registration folder, or the one in its parent folder when
+%                  only that one has one entry per registered section (the
+%                  sections were processed again after registering, and the
+%                  GUI then saved a new, nearly empty file)
+%       imgsource  'register' when sample_register_20um.tif has one page per
+%                  registered section, else 'registered' (rebuilt from
+%                  volume_registered/, see LMSLICEIMAGES)
+%
+%                 A folder without B-spline files is skipped (its landmarks
+%                 cannot be put on the images), as is one without any images.
+%                 When an animal has several registrations (e.g. 'lightsuite'
+%                 and 'lightsuite_old'), the most recent transform_params.mat
+%                 wins. The other fields of a section sample are '' (volfile,
+%                 work); brains and cords have clickfile and imgsource ''.
+%
+%   See also LMBUILDDATASET, LMBRAINCLICKS, LMCORDCLICKS, LMSLICECLICKS.
 
 ip = inputParser;
 addParameter(ip, 'WorkRoot', '', @(x) ischar(x) || isstring(x));
+addParameter(ip, 'SliceRoot', '', @(x) ischar(x) || isstring(x));
 parse(ip, varargin{:});
 workroot = char(ip.Results.WorkRoot);
 
-samples = struct('name', {}, 'kind', {}, 'folder', {}, 'volfile', {}, 'work', {});
+samples = struct('name', {}, 'kind', {}, 'folder', {}, 'volfile', {}, 'work', {}, ...
+    'clickfile', {}, 'imgsource', {});
 %--------------------------------------------------------------------------
 sets = dir(fullfile(dataroot, 'brains_*'));
 sets = sets([sets.isdir]);
@@ -64,7 +90,7 @@ for is = 1:numel(sets)
             end
         end
         samples(end+1) = struct('name', dd(ii).name, 'kind', 'brain', 'folder', folder, ...
-            'volfile', fullfile(folder, vf(1).name), 'work', work); %#ok<AGROW>
+            'volfile', fullfile(folder, vf(1).name), 'work', work, 'clickfile', '', 'imgsource', ''); %#ok<AGROW>
     end
 end
 %--------------------------------------------------------------------------
@@ -77,9 +103,74 @@ for ii = 1:numel(dd)
         continue
     end
     samples(end+1) = struct('name', dd(ii).name, 'kind', 'cord', 'folder', folder, ...
-        'volfile', '', 'work', ''); %#ok<AGROW>
+        'volfile', '', 'work', '', 'clickfile', '', 'imgsource', ''); %#ok<AGROW>
+end
+%--------------------------------------------------------------------------
+sliceroot = char(ip.Results.SliceRoot);
+if ~isempty(sliceroot)
+    samples = [samples, listSliceSamples(sliceroot)];
 end
 %--------------------------------------------------------------------------
 [~, isort] = sort(lower({samples.name}));
 samples    = samples(isort);
+end
+
+%==========================================================================
+function S = listSliceSamples(root)
+S = struct('name', {}, 'kind', {}, 'folder', {}, 'volfile', {}, 'work', {}, ...
+    'clickfile', {}, 'imgsource', {});
+f = [dir(fullfile(root, 'transform_params.mat')); dir(fullfile(root, '*', 'transform_params.mat')); ...
+    dir(fullfile(root, '*', '*', 'transform_params.mat')); dir(fullfile(root, '*', '*', '*', 'transform_params.mat'))];
+when = zeros(0, 1);
+for ii = 1:numel(f)
+    folder = f(ii).folder;
+    if ~ismember('sliceids_in_sample_space', who('-file', fullfile(folder, 'transform_params.mat')))
+        continue                                   % not a slice-module registration
+    end
+    T    = load(fullfile(folder, 'transform_params.mat'), 'sliceids_in_sample_space');
+    Nsec = numel(T.sliceids_in_sample_space);
+    nfwd = numel(dir(fullfile(folder, 'elastix_forward', '*_slice_bspline_atlas_to_samp_20um.txt')));
+    if nfwd ~= Nsec
+        continue                                   % B-spline files missing
+    end
+    % the landmark file with one entry per registered section
+    [parent, leaf] = fileparts(folder);
+    cand = {fullfile(folder, 'atlas2histology_tform.mat'), fullfile(parent, 'atlas2histology_tform.mat')};
+    clickfile = '';
+    for c = cand
+        if exist(c{1}, 'file') && ismember('histology_control_points', who('-file', c{1}))
+            C = load(c{1}, 'histology_control_points');
+            if numel(C.histology_control_points) == Nsec
+                clickfile = c{1};
+                break
+            end
+        end
+    end
+    if isempty(clickfile)
+        continue
+    end
+    regf = fullfile(folder, 'sample_register_20um.tif');
+    if exist(regf, 'file') && numel(imfinfo(regf)) == Nsec
+        imgsource = 'register';
+    elseif ~isempty(dir(fullfile(folder, 'volume_registered', 'chan01_*.tif*')))
+        imgsource = 'registered';
+    else
+        continue
+    end
+    name = leaf;
+    if startsWith(lower(leaf), 'lightsuite')
+        [~, name] = fileparts(parent);
+    end
+    s = struct('name', name, 'kind', 'section', 'folder', folder, 'volfile', '', 'work', '', ...
+        'clickfile', clickfile, 'imgsource', imgsource);
+    iold = find(strcmp({S.name}, name), 1);
+    if ~isempty(iold)
+        if f(ii).datenum <= when(iold)
+            continue                               % keep the most recent registration
+        end
+        S(iold) = s; when(iold) = f(ii).datenum;
+    else
+        S(end+1) = s; when(end+1, 1) = f(ii).datenum; %#ok<AGROW>
+    end
+end
 end

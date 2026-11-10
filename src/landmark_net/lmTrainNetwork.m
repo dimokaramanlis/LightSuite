@@ -33,6 +33,17 @@ function model = lmTrainNetwork(datasetdir, outdir, varargin)
 %     value its Gaussian has in the plane, so the target of a slice is the
 %     cut through the 3D target.
 %
+%   Sections
+%     A 'section' sample (a sectioned brain, see LMBUILDDATASET) is a stack of
+%     unrelated physical sections, not a volume: a slice of it is always one
+%     whole page, never a plane through several. Its own landmarks are on
+%     the page; the other users' landmarks were put on the nearest section
+%     with their distance dz to its plane, and are rendered with the value
+%     their Gaussian has at that distance, as for a volume. The page is
+%     turned into atlas coronal orientation with the section's own rotation
+%     (secA) and augmented in its plane only: mirror, rotation, zoom,
+%     stretch (a section cannot be tilted after the fact).
+%
 %   Augmentation, applied to every slice
 %     geometry   every slice is cut in atlas orientation, using the rotation
 %                of the sample's own registration (see LMSAMPLEORIENTATION),
@@ -58,11 +69,17 @@ function model = lmTrainNetwork(datasetdir, outdir, varargin)
 %     'Sigma'         width of the Gaussian around a sample's own landmarks,
 %                     voxels (default 2.5)
 %     'PosWeight'     weight of the positive term of the loss (default 3)
-%     'IgnoreRadius'  voxels; [brain cord] (default [6 4])
+%     'IgnoreRadius'  voxels; [brain cord] (default [6 4]); sections use
+%                     the brain value
 %     'PosFraction'   fraction of slices that pass through a landmark, the
 %                     rest pass through random tissue (default 0.6)
 %     'KindWeights'   how often each kind of volume is drawn:
-%                     [brain brainatlas cord cordatlas] (default [.6 .22 .13 .05])
+%                     [brain brainatlas cord cordatlas section] (default
+%                     [.6 .22 .13 .05 .15]); kinds absent from the dataset
+%                     are dropped and the rest renormalized, so without
+%                     section samples the default draws exactly as the
+%                     earlier [.6 .22 .13 .05]. A 4-element vector is
+%                     accepted and means no sections.
 %     'MaxRotation'   degrees (default 25)
 %     'ZoomRange'     [min max] zoom (default [0.8 1.25])
 %     'WeakAmplitude' what one landmark of ANOTHER user adds to the target of
@@ -92,7 +109,7 @@ addParameter(ip, 'Sigma', 2.5, @isscalar);
 addParameter(ip, 'PosWeight', 3, @(x) isscalar(x) && x > 0);
 addParameter(ip, 'IgnoreRadius', [6 4], @(x) numel(x) == 2);
 addParameter(ip, 'PosFraction', 0.6, @isscalar);
-addParameter(ip, 'KindWeights', [0.6 0.22 0.13 0.05], @(x) numel(x) == 4);
+addParameter(ip, 'KindWeights', [0.6 0.22 0.13 0.05 0.15], @(x) any(numel(x) == [4 5]));
 addParameter(ip, 'MaxRotation', 25, @isscalar);
 addParameter(ip, 'ZoomRange', [0.8 1.25], @(x) numel(x) == 2);
 addParameter(ip, 'WeakAmplitude', 0.1, @(x) isscalar(x) && x >= 0 && x <= 1);
@@ -107,7 +124,10 @@ if ~exist(outdir, 'dir')
     mkdir(outdir);
 end
 P     = opt.PatchSize;
-kinds = {'brain', 'brainatlas', 'cord', 'cordatlas'};
+kinds = {'brain', 'brainatlas', 'cord', 'cordatlas', 'section'};
+if numel(opt.KindWeights) == 4
+    opt.KindWeights(5) = 0;
+end
 %==========================================================================
 % data in memory
 L     = load(fullfile(datasetdir, 'index.mat'));
@@ -137,7 +157,7 @@ end
 
 kindid  = cellfun(@(k) find(strcmp(kinds, k)), {Dtrain.kind});
 kw      = opt.KindWeights(:)';
-kw(~ismember(1:4, kindid)) = 0;
+kw(~ismember(1:5, kindid)) = 0;
 kw      = kw / sum(kw);
 %==========================================================================
 % fixed validation slices: straight cuts, the three planes in turn, half
@@ -147,9 +167,13 @@ nvalp  = 12 * numel(Dval);
 valset = cell(nvalp, 1);
 for k = 1:nvalp
     D   = Dval(mod(k - 1, numel(Dval)) + 1);
-    A   = D.R0 * planeFrame(mod(k - 1, 3) + 1);
-    ctr = pickPlaneCentre(D, P, A, mod(k, 2) == 0, rs);
-    [X, T, W] = lmMakePatch(D, ctr, A, [P P], patchArgs(D, opt));
+    if strcmp(D.kind, 'section')
+        [X, T, W] = sectionPatch(D, P, opt, rs, mod(k, 2) == 0, false);
+    else
+        A   = D.R0 * planeFrame(mod(k - 1, 3) + 1);
+        ctr = pickPlaneCentre(D, P, A, mod(k, 2) == 0, rs);
+        [X, T, W] = lmMakePatch(D, ctr, A, [P P], patchArgs(D, opt));
+    end
     valset{k} = {gather(X), gather(T), gather(W)};
 end
 %==========================================================================
@@ -177,9 +201,13 @@ for it = it0 + 1:opt.Iterations
         kk   = find(rand(rs) <= cumsum(kw), 1);
         cand = find(kindid == kk);
         D    = Dtrain(cand(randi(rs, numel(cand))));
-        A    = randomAffine(rs, opt, D) * planeFrame(randi(rs, 3));
-        ctr  = pickPlaneCentre(D, P, A, rand(rs) < opt.PosFraction, rs);
-        [x, t, w] = lmMakePatch(D, ctr, A, [P P], patchArgs(D, opt));
+        if kk == 5
+            [x, t, w] = sectionPatch(D, P, opt, rs, rand(rs) < opt.PosFraction, true);
+        else
+            A    = randomAffine(rs, opt, D) * planeFrame(randi(rs, 3));
+            ctr  = pickPlaneCentre(D, P, A, rand(rs) < opt.PosFraction, rs);
+            [x, t, w] = lmMakePatch(D, ctr, A, [P P], patchArgs(D, opt));
+        end
         X(:, :, 1, b) = augmentIntensity(x, rs);
         T(:, :, 1, b) = t;
         W(:, :, 1, b) = w;
@@ -229,7 +257,7 @@ end
 %==========================================================================
 function D = loadVolumes(tab, opt)
 D = struct('name', {}, 'kind', {}, 'R0', {}, 'xq', {}, 'pos', {}, 'ign', {}, 'weak', {}, ...
-    'weakscale', {}, 'centres', {}, 'ignradius', {}, 'tissueq', {});
+    'weakscale', {}, 'centres', {}, 'ignradius', {}, 'tissueq', {}, 'secA', {});
 for ii = 1:height(tab)
     S = load(tab.file{ii}, 'xq', 'snap', 'issnapped', 'pts', 'ignore');
     d = struct();
@@ -240,11 +268,20 @@ for ii = 1:height(tab)
         O    = load(tab.file{ii}, 'R0');
         d.R0 = O.R0;
     end
+    d.secA = [];
     d.xq   = S.xq;
-    d.pos  = S.snap(S.issnapped, :);
-    % landmarks with no edge in reach are left out of the loss altogether
-    d.ign  = [S.ignore; S.pts(~S.issnapped, :)];
     d.weak = S.ignore;                  % other users' landmarks only
+    if strcmp(d.kind, 'section')
+        % [x y k dz]: pixel, section, distance from the section's plane
+        O      = load(tab.file{ii}, 'secA');
+        d.secA = O.secA;
+        d.pos  = [S.snap(S.issnapped, :), zeros(nnz(S.issnapped), 1)];
+        d.ign  = [S.ignore; S.pts(~S.issnapped, :), zeros(nnz(~S.issnapped), 1)];
+    else
+        d.pos  = S.snap(S.issnapped, :);
+        % landmarks with no edge in reach are left out of the loss altogether
+        d.ign  = [S.ignore; S.pts(~S.issnapped, :)];
+    end
     d.weakscale = 1;                    % set per kind of sample once all are loaded
     d.centres = d.pos;                  % where landmark-centred slices are drawn
     if opt.WeakAmplitude > 0 && endsWith(d.kind, 'atlas')
@@ -253,7 +290,7 @@ for ii = 1:height(tab)
         d.weak = d.pos;
         d.pos  = zeros(0, 3);
     end
-    if startsWith(d.kind, 'brain')
+    if startsWith(d.kind, 'brain') || strcmp(d.kind, 'section')
         d.ignradius = opt.IgnoreRadius(1);
     else
         d.ignradius = opt.IgnoreRadius(2);
@@ -261,6 +298,63 @@ for ii = 1:height(tab)
     d.tissueq = lmNetInput(0.3, 'quantize');
     D(end+1) = d; %#ok<AGROW>
 end
+end
+
+%--------------------------------------------------------------------------
+function [X, T, W] = sectionPatch(D, P, opt, rs, onlandmark, augment)
+% a slice of a section sample: one page, in its own plane only. Through a
+% landmark (offset within the page) or through a random tissue pixel.
+Nsec = size(D.xq, 3);
+if onlandmark && ~isempty(D.pos)
+    j = randi(rs, size(D.pos, 1));
+    k = D.pos(j, 3);
+else
+    k = randi(rs, Nsec);
+end
+A2 = D.secA(:, :, k);                       % atlas coronal [ML DV] -> section [x y]
+if augment
+    if rand(rs) < 0.5
+        A2 = A2 * diag([-1 1]);             % mirror mediolateral
+    end
+    ang  = deg2rad(opt.MaxRotation) * (2 * rand(rs) - 1);
+    zoom = exp(log(opt.ZoomRange(1)) + rand(rs) * log(opt.ZoomRange(2) / opt.ZoomRange(1)));
+    A2   = A2 * [cos(ang) -sin(ang); sin(ang) cos(ang)] * diag(zoom * exp(0.06 * randn(rs, 1, 2)));
+end
+A = [A2 zeros(2, 1); 0 0 1];
+if onlandmark && ~isempty(D.pos)
+    off = (rand(rs, 1, 2) - 0.5) * (P / 2);
+    ctr = [D.pos(j, 1:2) + off * A2', 1];
+else
+    page = D.xq(:, :, k);
+    ctr  = [size(page, 2), size(page, 1)] / 2;
+    for tries = 1:200
+        c = [randi(rs, size(page, 2)) randi(rs, size(page, 1))];
+        if page(c(2), c(1)) > D.tissueq
+            ctr = double(c);
+            break
+        end
+    end
+    ctr = [ctr, 1];
+end
+% the page alone, with an empty page behind it (LMMAKEPATCH interpolates
+% between two pages; the plane sits exactly on the first)
+E = struct();
+E.xq   = cat(3, D.xq(:, :, k), zeros(size(D.xq, [1 2]), 'like', D.xq));
+E.pos  = onPage(D.pos, k);
+E.ign  = onPage(D.ign, k);
+E.weak = onPage(D.weak, k);
+E.weakscale = D.weakscale;
+[X, T, W] = lmMakePatch(E, ctr, A, [P P], patchArgs(D, opt));
+end
+
+function q = onPage(p, k)
+% [x y k dz] rows of section k -> [x y 1+dz] on the page
+if isempty(p)
+    q = zeros(0, 3);
+    return
+end
+s = p(:, 3) == k;
+q = [p(s, 1:2), 1 + p(s, 4)];
 end
 
 %--------------------------------------------------------------------------

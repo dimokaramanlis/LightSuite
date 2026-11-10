@@ -21,6 +21,13 @@ function results = lmEvaluate(datasetdir, modelfile, outdir, varargin)
 %                           stand-alone image would be, with the points found
 %                           on them and the user landmarks on that section
 %
+%   Section samples (sectioned brains, kind 'section') in the requested
+%   splits are scored afterwards, one section at a time, by
+%   LMEVALUATESECTIONS; their numbers are saved in evaluation_sections.mat.
+%   They take no part in the calibration: the threshold is the one set on
+%   the validation volumes, so the sections show how well it carries over to
+%   single 2D images.
+%
 %   It works in two steps. First the detection defaults are set, from data the
 %   network was not trained on, and stored in the model file (model.detect):
 %
@@ -67,6 +74,11 @@ end
 
 L     = load(fullfile(datasetdir, 'index.mat'));
 index = L.index;
+% section samples are stacks of 2D sections, not volumes: they take no part
+% in the calibration and are scored by LMEVALUATESECTIONS at the end
+issec    = strcmp(index.kind, 'section');
+secindex = index(issec, :);
+index    = index(~issec, :);
 M     = load(modelfile, 'model');
 model = M.model;
 isatlas = endsWith(index.kind, 'atlas');
@@ -133,6 +145,21 @@ plotSamples(results, model, fullfile(outdir, 'summary_samples.png'));
 plotEdges(results, model, fullfile(outdir, 'summary_edges.png'));
 plotTraining(model, fullfile(outdir, 'summary_training.png'));
 plotSections(index(irun, :), model, fullfile(outdir, 'summary_sections.png'));
+%==========================================================================
+% 3. section samples (sectioned brains), each section on its own
+isrun = find(ismember(secindex.split, opt.Splits))';
+if ~isempty(isrun)
+    sectionresults = cell(numel(isrun), 1);
+    for k = 1:numel(isrun)
+        r = lmEvaluateSections(model, secindex.file{isrun(k)}, outdir, 'Tolerance', opt.Tolerance);
+        fprintf('%-12s %-10s %-8s %3d sections, %5.0f points per section, %4d landmarks, AUC %.3f, %.1f%% within %g pixels (edge %.1f%%, random %.1f%%)\n', ...
+            r.name, 'section', r.split, r.nsections, mean(r.npts), r.nclicks, r.auc, 100 * r.recall, ...
+            opt.Tolerance, 100 * r.recalledge, 100 * r.recallrand);
+        sectionresults{k} = r;
+    end
+    sectionresults = cat(1, sectionresults{:}); %#ok<NASGU>
+    save(fullfile(outdir, 'evaluation_sections.mat'), 'sectionresults', '-v7.3');
+end
 end
 
 %==========================================================================
