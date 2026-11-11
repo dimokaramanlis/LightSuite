@@ -86,10 +86,11 @@ assert(~isnan(opt.Threshold) && ~isnan(opt.MinE), 'lmDetectLandmarks:notCalibrat
 assert(ismember(ndims(vol), [2 3]) && all(size(vol) > 1), 'lmDetectLandmarks:dims', ...
     'VOL must be a 3D volume or a 2D image.');
 
-if opt.Verbose, fprintf('Normalizing and finding edges... '); tic; end
+t0 = tic;                                   % own timer: do not reset the caller's
+if opt.Verbose, fprintf('Normalizing and finding edges... '); end
 x    = lmNormalizeVolume(vol);
 edge = lmEdgeMap(x);
-if opt.Verbose, fprintf('%.0f s.\nPredicting heatmap... ', toc); tic; end
+if opt.Verbose, fprintf('%.0f s.\nPredicting heatmap... ', toc(t0)); t0 = tic; end
 if ismatrix(vol)
     H = lmPredictHeatmap(model.net, lmNetInput(x));
 else
@@ -98,7 +99,7 @@ else
     H = lmOrient(H, opt.Orientation, 'unvolume');
 end
 clear x
-if opt.Verbose, fprintf('%.0f s.\n', toc); end
+if opt.Verbose, fprintf('%.0f s.\n', toc(t0)); end
 pts  = lmExtractPoints(H, edge, 'Threshold', opt.Threshold, 'MinE', opt.MinE, ...
     'MinDist', opt.MinDist, 'MaxPoints', opt.MaxPoints);
 if opt.Verbose, fprintf('%d landmarks.\n', height(pts)); end
