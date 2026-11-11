@@ -46,9 +46,17 @@ index = lmBuildDataset(dataroot, datasetdir, 'WorkRoot', workroot, ...
 %
 % lmEvaluate then reports the held-out and the training landmarks of every
 % sample; pass 'Samples' to choose which samples get figures.
+%
+% The dataset keeps every imaged channel of a sample ('xqextra') and the GUI
+% slice each landmark was clicked on ('planedim', 'planeQ'). Sectioned
+% brains whose aligned sections are gone are rebuilt from volume_centered
+% (lmSliceRecoverImages), with or without B-spline files.
 %% 2. Training
 % Slices along the three atlas planes, ResNet-18 encoder, plus whole
-% sections of the sectioned brains. About 1.5 hours on an RTX A4000.
+% sections of the sectioned brains. Half of the slices through a landmark
+% are the very plane the user clicked on ('GuiPlaneFraction'), and half of
+% the slices of a multi-channel sample show another channel or a blend
+% ('ExtraChannelFraction'). About 1.5 hours on an RTX A4000.
 model = lmTrainNetwork(datasetdir, modeldir);
 %% 3. Calibration, evaluation and diagnostic figures
 % Sets the default threshold so that 90% of the validation users' landmarks

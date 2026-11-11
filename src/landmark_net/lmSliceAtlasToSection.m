@@ -43,7 +43,8 @@ function [q, Dfields, src] = lmSliceAtlasToSection(p, folder, varargin)
 %                 (e.g. a sample's own atlas landmarks, whose section is
 %                 known); dz is then measured to that section
 %     'Dfields'   B-spline fields from an earlier call
-%     'NoBspline' skip the B-spline, affine only (default false)
+%     'NoBspline' skip the B-spline, affine only (default false; always
+%                 when FOLDER has no elastix_forward)
 %
 %   See also LMSLICECLICKS, LMSLICEIMAGES, SLICEPOINTSTOATLAS,
 %   APPLYBSPLINEFIELD.
@@ -55,6 +56,12 @@ addParameter(ip, 'NoBspline', false, @(x) islogical(x) || isscalar(x));
 addParameter(ip, 'Section', [], @isnumeric);
 parse(ip, varargin{:});
 opt = ip.Results;
+if ~exist(fullfile(folder, 'elastix_forward'), 'dir')
+    % a folder copied without the B-spline files: affine only. The points
+    % are then off by several pixels, which is within what a carried
+    % landmark is used for (a density, see LMTRAINNETWORK)
+    opt.NoBspline = true;
+end
 
 tr   = load(fullfile(folder, 'transform_params.mat'));
 sids = double(tr.sliceids_in_sample_space(:))';

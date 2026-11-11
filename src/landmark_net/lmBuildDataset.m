@@ -27,7 +27,11 @@ function index = lmBuildDataset(dataroot, outdir, varargin)
 %               vector for LMORIENT and the rotation of the registration
 %               (LMSAMPLEORIENTATION). Training cuts every patch in atlas
 %               orientation with R0.
-%     held      (atlases) landmarks of the validation and test samples, kept
+%     planedim, planeQ   (brains, cords) the GUI slice every landmark was
+%               clicked on: the dimension it was perpendicular to and the
+%               rotation from the GUI volume to this one (LMCLICKPLANES).
+%               Training cuts part of its slices on those planes.
+%     held     (atlases) landmarks of the validation and test samples, kept
 %               out of 'pts' so the atlas can be evaluated on them
 %
 %   With 'SliceRoot', a fifth kind is added:
@@ -274,6 +278,7 @@ parfor (jj = 1:numel(iv), opt.Workers)
     [pv, R0]  = lmSampleOrientation(S(ii).kind, S(ii).folder);
     stats{jj} = writeSample(f, vol, samplepts{ii}, ignore{ii}, [], ...
         S(ii).name, S(ii).kind, split{ii}, snapr, pv, R0, csplit{ii});
+    appendChannels(f, S(ii).extravol);
     files{jj} = f;
 end
 rows = cell(0, 1);
@@ -283,7 +288,8 @@ end
 % section stacks, one page per section (small, no need for workers)
 for ii = find(dokind & issec)'
     fprintf('  sections of %s (%s images)...\n', S(ii).name, S(ii).imgsource);
-    [img, imginfo] = lmSliceImages(S(ii).folder, 'Source', S(ii).imgsource);
+    [img, imginfo] = lmSliceImages(S(ii).folder, 'Source', S(ii).imgsource, 'Channels', 'all');
+    if isfield(imginfo, 'target'), imginfo = rmfield(imginfo, 'target'); end
     secA = sectionRotations(S(ii).folder, atlaspts{ii}, samplepts{ii}, size(img, 3));
     f    = fullfile(outdir, [S(ii).name '.mat']);
     st   = writeSections(f, img, samplepts{ii}, ignore{ii}, atlaspts{ii}, secA, ...
@@ -317,6 +323,10 @@ if ~allkinds && exist(ifile, 'file')
 end
 buildopts = opt; %#ok<NASGU>
 save(ifile, 'index', 'buildopts');
+if any(ismember({'brain', 'cord'}, kinds))
+    % the GUI slice plane of every landmark, for slices cut on those planes
+    lmAddClickPlanes(dataroot, outdir);
+end
 fprintf('Dataset written to %s: %d files, %d landmarks.\n', outdir, height(index), sum(index.npts));
 end
 
@@ -359,8 +369,24 @@ end
 
 %--------------------------------------------------------------------------
 function st = writeSections(file, img, pts, ignore, atlaspts, secA, name, split, snapr, clickinfo, imgsource, clicksplit) %#ok<INUSD>
-% one page per section, each normalized and edge-mapped on its own
+% one page per section, each normalized and edge-mapped on its own. IMG may
+% hold several channels (4th dimension): landmarks, edges and 'xq' are those
+% of the first, the registration channel; the others go to 'xqextra', one
+% stack per channel, pages normalized on their own (an empty page stays 0)
 Nsec = size(img, 3);
+xqextra = cell(1, size(img, 4) - 1);
+for c = 1:numel(xqextra)
+    xqextra{c} = zeros(size(img, [1 2 3]), 'uint16');
+    for k = 1:Nsec
+        try
+            xqextra{c}(:, :, k) = lmNetInput(lmNormalizeVolume(img(:, :, k, c + 1)), 'quantize');
+        catch
+        end
+    end
+end
+channames = {};
+if isfield(imgsource, 'channels'), channames = imgsource.channels; end
+img  = img(:, :, :, 1);
 xq   = zeros(size(img), 'uint16');
 pts  = double(pts);
 snap = pts; snapdist = zeros(size(pts, 1), 1); Esnap = snapdist; issnapped = false(size(snapdist));
@@ -394,9 +420,26 @@ permvec = [1 2 3];
 R0      = eye(3);
 save(file, 'xq', 'pts', 'snap', 'snapdist', 'Esnap', 'issnapped', 'ignore', 'held', ...
     'name', 'kind', 'split', 'norminfo', 'volsize', 'Eridgeq', 'permvec', 'R0', ...
-    'atlaspts', 'secA', 'clickinfo', 'imgsource', 'clicksplit', '-v7.3', '-nocompression');
+    'atlaspts', 'secA', 'clickinfo', 'imgsource', 'clicksplit', 'xqextra', 'channames', ...
+    '-v7.3', '-nocompression');
 st = struct('file', file, 'npts', size(pts, 1), 'fracsnapped', mean(issnapped), ...
     'mediansnap', median(snapdist(issnapped)), 'volsize', volsize);
+end
+
+%==========================================================================
+function appendChannels(file, extravol)
+% further channels of a volume, on the same grid: normalized like the
+% registration channel and stored as 'xqextra' (cell, one volume each)
+if isempty(extravol)
+    return
+end
+xqextra   = cell(1, numel(extravol));
+channames = cell(1, numel(extravol));
+for c = 1:numel(extravol)
+    xqextra{c} = lmNetInput(lmNormalizeVolume(readDownStack(extravol{c})), 'quantize');
+    [~, channames{c}] = fileparts(extravol{c});
+end
+save(file, 'xqextra', 'channames', '-append');
 end
 
 %==========================================================================

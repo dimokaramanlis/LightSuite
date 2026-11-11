@@ -8,56 +8,71 @@ function [img, info] = lmSliceImages(folder, varargin)
 %   of this stack.
 %
 %   The GUI showed volume_for_inspection.tiff: the first three channels as an
-%   RGB composite, each scaled to 8 bit. The network takes one channel, so
-%   IMG is the registration channel (sliceinfo.regchan, DAPI in all samples
-%   so far) from sample_register_20um.tif, which alignSliceVolume resamples
-%   from the same aligned sections onto the same 20 um grid as the
-%   inspection volume, at 16 bit. Its pages correlate with the first channel
-%   of the inspection volume at 0.97-1.00 with no shift.
+%   RGB composite, each scaled to 8 bit. By default IMG is the registration
+%   channel (sliceinfo.regchan, DAPI in all samples so far) from
+%   sample_register_20um.tif, which alignSliceVolume resamples from the same
+%   aligned sections onto the same 20 um grid as the inspection volume, at
+%   16 bit. Its pages correlate with the first channel of the inspection
+%   volume at 0.97-1.00 with no shift.
 %
-%   When the sections were processed again after the registration (fewer or
-%   more pages than the registration has sections), the stored stack is no
-%   longer the one the landmarks belong to. 'Source', 'registered' then
-%   rebuilds every section from volume_registered/ (the sections warped into
-%   the atlas by the registration, 10 um) by mapping each 20 um section
-%   pixel into the atlas with the registration (SLICEPOINTSTOATLAS) and
-%   sampling there, 2 x 2 points per pixel averaged. This inverts the
-%   registration's own image warp, so it is exact up to the inversion error
-%   of the B-spline (a few um) and the 10 um resolution of that volume;
-%   the rebuilt sections are blurrier than the originals, and empty where
-%   the section lies outside the atlas volume.
+%   IMG = LMSLICEIMAGES(FOLDER, 'Channels', 'all') returns every channel, as
+%   H x W x Nsec x Nchan with the registration channel first. The other
+%   channels are read from volume_aligned/ (the aligned sections at the
+%   processing resolution) and resized onto the same grid.
 %
-%   [IMG, INFO] = ... also returns INFO.source and INFO.file.
+%   Sources ('Source')
+%     'register'    sample_register_20um.tif (and volume_aligned). Needs one
+%                   page per registered section.
+%     'centered'    for folders without the aligned sections, or whose
+%                   sections were processed again after the registration:
+%                   the original sections of volume_centered/, put back on
+%                   the landmark grid by a rigid fit per section
+%                   (LMSLICERECOVERIMAGES). Real images, all channels.
+%     'registered'  rebuild every section from volume_registered/ (the
+%                   sections warped into the atlas, 10 um) by mapping each
+%                   20 um pixel into the atlas with the registration
+%                   (SLICEPOINTSTOATLAS), 2 x 2 points per pixel averaged.
+%                   Needs the B-spline files; the result is blurred and
+%                   shows interpolation patterns, so 'centered' is
+%                   preferred. Registration channel only.
+%     'auto'        the first of these three that the folder allows
+%
+%   [IMG, INFO] = ... also returns INFO.source, INFO.file and INFO.channels
+%   (names, in the order of IMG).
 %
 %   Name-value options
-%     'Source'   'register' (default: sample_register_20um.tif, which must
-%                have one page per registered section), 'registered'
-%                (rebuild from volume_registered), or 'auto' (the first
-%                one if its page count matches, else the second)
+%     'Source'   see above (default 'register')
+%     'Channels' 'first' (default) or 'all'
 %     'Channel'  volume_registered channel file pattern for 'registered'
 %                (default 'chan01_*.tif*', the registration channel)
-%     'Sections' rebuild only these sections ('registered'; the others
-%                stay 0)
+%     'Sections' 'registered' and 'centered': rebuild only these sections
+%                (the others stay 0)
 %
-%   See also LMSLICECLICKS, LMSLICEATLASTOSECTION, SLICEPOINTSTOATLAS,
-%   GENERATEREGISTEREDSLICEVOLUME.
+%   See also LMSLICECLICKS, LMSLICERECOVERIMAGES, LMSLICEATLASTOSECTION,
+%   SLICEPOINTSTOATLAS, GENERATEREGISTEREDSLICEVOLUME.
 
 ip = inputParser;
 addParameter(ip, 'Source', 'register', @(x) ischar(x) || isstring(x));
+addParameter(ip, 'Channels', 'first', @(x) ischar(x) || isstring(x));
 addParameter(ip, 'Channel', 'chan01_*.tif*', @(x) ischar(x) || isstring(x));
 addParameter(ip, 'Sections', [], @isnumeric);
 parse(ip, varargin{:});
 opt = ip.Results;
-src = validatestring(opt.Source, {'register', 'registered', 'auto'});
+src = validatestring(opt.Source, {'register', 'registered', 'centered', 'auto'});
+allchan = strcmp(validatestring(opt.Channels, {'first', 'all'}), 'all');
 
 tr   = load(fullfile(folder, 'transform_params.mat'));
 Nsec = numel(tr.sliceids_in_sample_space);
 if isempty(opt.Sections), opt.Sections = 1:Nsec; end
 regf = fullfile(folder, 'sample_register_20um.tif');
 if strcmp(src, 'auto')
-    src = 'registered';
     if exist(regf, 'file') && numel(imfinfo(regf)) == Nsec
         src = 'register';
+    elseif ~isempty(dir(fullfile(folder, 'volume_centered', 'chan*.tif*'))) && ...
+            ~isempty(dir(fullfile(folder, 'volume_registered', 'chan01_*.tif*')))
+        src = 'centered';
+    else
+        src = 'registered';
     end
 end
 
@@ -66,8 +81,32 @@ switch src
         assert(exist(regf, 'file') == 2, 'lmSliceImages:noFile', '%s not found.', regf);
         img = readDownStack(regf);
         assert(size(img, 3) == Nsec, 'lmSliceImages:pages', ['%s has %d pages but the ' ...
-            'registration has %d sections; use ''Source'', ''registered''.'], regf, size(img, 3), Nsec);
-        info = struct('source', 'register', 'file', regf);
+            'registration has %d sections; use ''Source'', ''centered''.'], regf, size(img, 3), Nsec);
+        info = struct('source', 'register', 'file', regf, 'channels', {{'registration'}});
+        cf   = dir(fullfile(folder, 'volume_aligned', 'chan*.tif*'));
+        [~, io] = sort({cf.name}); cf = cf(io);
+        if ~isempty(cf)
+            info.channels = regexprep({cf.name}, '^chan\d+_|\.tiff?$', '');
+        end
+        if allchan && numel(cf) > 1
+            % the other channels: aligned sections, resized like the first
+            img = cat(4, img, zeros([size(img) numel(cf) - 1], 'uint16'));
+            for c = 2:numel(cf)
+                fn = fullfile(cf(c).folder, cf(c).name);
+                fi = imfinfo(fn);
+                assert(numel(fi) == Nsec, 'lmSliceImages:pages', '%s has %d pages, expected %d.', fn, numel(fi), Nsec);
+                for k = 1:Nsec
+                    img(:, :, k, c) = uint16(imresize(single(imread(fn, k, 'Info', fi)), size(img, [1 2])));
+                end
+            end
+        else
+            info.channels = info.channels(1);
+        end
+
+    case 'centered'
+        chans = 1;
+        if allchan, chans = []; end
+        [img, info] = lmSliceRecoverImages(folder, 'Sections', opt.Sections, 'Channels', chans);
 
     case 'registered'
         f = dir(fullfile(folder, 'volume_registered', opt.Channel));
@@ -94,6 +133,6 @@ switch src
             end
             img(:, :, k) = uint16(acc);
         end
-        info = struct('source', 'registered', 'file', vfile);
+        info = struct('source', 'registered', 'file', vfile, 'channels', {{'registration'}});
 end
 end

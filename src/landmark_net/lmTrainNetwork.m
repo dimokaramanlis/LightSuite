@@ -56,6 +56,14 @@ function model = lmTrainNetwork(datasetdir, outdir, varargin)
 %                through the same transform exactly.
 %     intensity  gain, gamma, a smooth multiplicative shading field, additive
 %                noise and, for a quarter of the slices, a slight blur.
+%     channels   a sample imaged in several channels ('xqextra' in the
+%                dataset) is not always shown in the channel its landmarks
+%                were placed on: a fraction 'ExtraChannelFraction' of its
+%                slices are another channel alone (40% of those) or a blend
+%                of the registration channel with another one (60%, mixing
+%                weight 0.2-0.8). The network itself takes one channel; this
+%                makes it less dependent on the stain. Validation slices are
+%                the registration channel.
 %
 %   Name-value options
 %     'PatchSize'     side of the square slices in voxels, divisible by 32
@@ -80,6 +88,22 @@ function model = lmTrainNetwork(datasetdir, outdir, varargin)
 %                     section samples the default draws exactly as the
 %                     earlier [.6 .22 .13 .05]. A 4-element vector is
 %                     accepted and means no sections.
+%     'GuiPlaneFraction' fraction of the landmark-centred slices of a volume
+%                     that are cut on the very plane the user saw when
+%                     placing that landmark (default 0.5). The control point
+%                     GUI shows slices of the pre-aligned sample, which are
+%                     oblique planes of the stored volume (LMCLICKPLANES);
+%                     such a slice holds the landmark and its slice mates
+%                     exactly, and is turned, zoomed and mirrored in its own
+%                     plane only. It is laid out like the nearest atlas
+%                     plane, as every other slice. The remaining slices are
+%                     cut as described under 'Augmentation'. Needs 'planedim'
+%                     in the dataset (LMADDCLICKPLANES); atlas landmarks
+%                     carry their cardinal slice as an integer coordinate.
+%     'ExtraChannelFraction' fraction of the slices of a multi-channel
+%                     sample that show another channel or a blend, see
+%                     'channels' above (default 0.5; 0: registration channel
+%                     only)
 %     'MaxRotation'   degrees (default 25)
 %     'ZoomRange'     [min max] zoom (default [0.8 1.25])
 %     'WeakAmplitude' what one landmark of ANOTHER user adds to the target of
@@ -110,6 +134,8 @@ addParameter(ip, 'PosWeight', 3, @(x) isscalar(x) && x > 0);
 addParameter(ip, 'IgnoreRadius', [6 4], @(x) numel(x) == 2);
 addParameter(ip, 'PosFraction', 0.6, @isscalar);
 addParameter(ip, 'KindWeights', [0.6 0.22 0.13 0.05 0.15], @(x) any(numel(x) == [4 5]));
+addParameter(ip, 'GuiPlaneFraction', 0.5, @(x) isscalar(x) && x >= 0 && x <= 1);
+addParameter(ip, 'ExtraChannelFraction', 0.5, @(x) isscalar(x) && x >= 0 && x <= 1);
 addParameter(ip, 'MaxRotation', 25, @isscalar);
 addParameter(ip, 'ZoomRange', [0.8 1.25], @(x) numel(x) == 2);
 addParameter(ip, 'WeakAmplitude', 0.1, @(x) isscalar(x) && x >= 0 && x <= 1);
@@ -211,8 +237,14 @@ for it = it0 + 1:opt.Iterations
         if kk == 5
             [x, t, w] = sectionPatch(D, P, opt, rs, rand(rs) < opt.PosFraction, true);
         else
-            A    = randomAffine(rs, opt, D) * planeFrame(randi(rs, 3));
-            ctr  = pickPlaneCentre(D, P, A, rand(rs) < opt.PosFraction, rs);
+            onlm = rand(rs) < opt.PosFraction;
+            if onlm && ~isempty(D.gui.pts) && rand(rs) < opt.GuiPlaneFraction
+                [A, ctr] = guiPlane(rs, opt, D, P);          % the plane the user saw
+            else
+                A    = randomAffine(rs, opt, D) * planeFrame(randi(rs, 3));
+                ctr  = pickPlaneCentre(D, P, A, onlm, rs);
+            end
+            D.chanweight = drawChannels(rs, opt, numel(D.xextra));
             [x, t, w] = lmMakePatch(D, ctr, A, [P P], patchArgs(D, opt));
         end
         X(:, :, 1, b) = augmentIntensity(x, rs);
@@ -264,7 +296,8 @@ end
 %==========================================================================
 function D = loadVolumes(tab, opt)
 D = struct('name', {}, 'kind', {}, 'R0', {}, 'xq', {}, 'pos', {}, 'ign', {}, 'weak', {}, ...
-    'weakscale', {}, 'centres', {}, 'ignradius', {}, 'tissueq', {}, 'secA', {});
+    'weakscale', {}, 'centres', {}, 'ignradius', {}, 'tissueq', {}, 'secA', {}, 'gui', {}, ...
+    'xextra', {}, 'chanweight', {});
 for ii = 1:height(tab)
     S = load(tab.file{ii}, 'xq', 'snap', 'issnapped', 'pts', 'ignore');
     % landmarks held out for validation or testing (click-level split) are
@@ -311,7 +344,48 @@ for ii = 1:height(tab)
         d.ignradius = opt.IgnoreRadius(2);
     end
     d.tissueq = lmNetInput(0.3, 'quantize');
+    % the slice plane each training landmark was clicked on (LMCLICKPLANES)
+    d.gui = struct('pts', zeros(0, 3), 'dim', zeros(0, 1), 'Q', eye(3));
+    if endsWith(d.kind, 'atlas')
+        % clicked on a cardinal slice of the atlas: its number is the one
+        % integer coordinate, [x y z] -> dimension [2 1 3]
+        isint = abs(S.pts - round(S.pts)) < 1e-9;
+        xyz2dim = [2 1 3];
+        one  = use & sum(isint, 2) == 1;
+        [~, ic] = max(isint(one, :), [], 2);
+        d.gui.pts = S.pts(one, :);
+        d.gui.dim = reshape(xyz2dim(ic), [], 1);
+    elseif ismember('planedim', who('-file', tab.file{ii}))
+        O    = load(tab.file{ii}, 'planedim', 'planeQ');
+        sel  = use & O.planedim > 0;
+        d.gui = struct('pts', S.pts(sel, :), 'dim', O.planedim(sel), 'Q', O.planeQ);
+    end
+    % further channels of the same sample, on the same grid
+    d.xextra     = {};
+    d.chanweight = [];
+    if opt.ExtraChannelFraction > 0 && ismember('xqextra', who('-file', tab.file{ii}))
+        O = load(tab.file{ii}, 'xqextra');
+        d.xextra = O.xqextra(cellfun(@(v) isequal(size(v), size(d.xq)) && any(v(:)), O.xqextra));
+    end
     D(end+1) = d; %#ok<AGROW>
+end
+end
+
+%--------------------------------------------------------------------------
+function w = drawChannels(rs, opt, nextra)
+% weights of the channels [registration, extra 1, ...] in one slice; [] for
+% the registration channel alone
+w = [];
+if nextra == 0 || rand(rs) >= opt.ExtraChannelFraction
+    return
+end
+w = zeros(1, nextra + 1);
+c = 1 + randi(rs, nextra);
+if rand(rs) < 0.4
+    w(c) = 1;                               % another channel alone
+else
+    w(c) = 0.2 + 0.6 * rand(rs);            % a blend with the registration channel
+    w(1) = 1 - w(c);
 end
 end
 
@@ -359,6 +433,22 @@ E.pos  = onPage(D.pos, k);
 E.ign  = onPage(D.ign, k);
 E.weak = onPage(D.weak, k);
 E.weakscale = D.weakscale;
+if augment && ~isempty(D.xextra)
+    % another channel of this section, or a blend; a channel that was not
+    % imaged on this section (an empty page) is left out
+    cw = drawChannels(rs, opt, numel(D.xextra));
+    if ~isempty(cw)
+        E.xextra = cell(1, numel(D.xextra));
+        for c = 1:numel(D.xextra)
+            pg = D.xextra{c}(:, :, k);
+            if ~any(pg(:)), cw(c + 1) = 0; end
+            E.xextra{c} = cat(3, pg, zeros(size(pg), 'like', pg));
+        end
+        if any(cw(2:end))
+            E.chanweight = cw / sum(cw);
+        end
+    end
+end
 [X, T, W] = lmMakePatch(E, ctr, A, [P P], patchArgs(D, opt));
 end
 
@@ -424,6 +514,40 @@ R   = eye(3) + sin(ang) * K + (1 - cos(ang)) * (K * K);
 zoom = exp(log(opt.ZoomRange(1)) + rand(rs) * log(opt.ZoomRange(2) / opt.ZoomRange(1)));
 S   = diag(zoom * exp(0.06 * randn(rs, 1, 3)));
 A   = Q * R * S;
+end
+
+%--------------------------------------------------------------------------
+function [A, ctr] = guiPlane(rs, opt, D, P)
+% a slice on the plane a landmark was clicked on. The plane is that of the
+% GUI slice (normal D.gui.Q * e_dim in the volume); the slice is laid out
+% like the atlas plane closest to it, so that the network sees it the way it
+% sees every other slice, and is augmented within the plane only: mirror for
+% brains, rotation about the normal, zoom.
+j   = randi(rs, size(D.gui.pts, 1));
+ex  = [0 1 0; 1 0 0; 0 0 1];                 % dimension k -> unit vector [x y z]
+m   = D.R0' * (D.gui.Q * ex(:, D.gui.dim(j)));        % the normal, in the atlas-oriented frame
+[~, ic] = max(abs(m));
+m   = m * sign(m(ic));
+e   = zeros(3, 1); e(ic) = 1;
+v   = cross(e, m); s = norm(v); c = e' * m;
+Rm  = eye(3);                                % smallest rotation taking e onto m
+if s > 1e-12
+    K  = [0 -v(3) v(2); v(3) 0 -v(1); -v(2) v(1) 0];
+    Rm = eye(3) + K + K * K * ((1 - c) / s^2);
+end
+Mi  = eye(3);
+if startsWith(D.kind, 'brain') && rand(rs) < 0.5
+    Mi = diag([1 1 -1]);                     % mediolateral mirror; keeps a cardinal plane
+end
+ang = deg2rad(opt.MaxRotation) * (2 * rand(rs) - 1);
+K   = [0 -e(3) e(2); e(3) 0 -e(1); -e(2) e(1) 0];
+R   = eye(3) + sin(ang) * K + (1 - cos(ang)) * (K * K);
+zoom = exp(log(opt.ZoomRange(1)) + rand(rs) * log(opt.ZoomRange(2) / opt.ZoomRange(1)));
+S   = diag(zoom * exp(0.06 * randn(rs, 1, 3)));
+xyz2dim = [2 1 3];
+A   = D.R0 * Rm * Mi * R * S * planeFrame(xyz2dim(ic));
+off = [(rand(rs, 1, 2) - 0.5) * (P / 2), 0];          % within the plane only
+ctr = D.gui.pts(j, :) + off * A';
 end
 
 %--------------------------------------------------------------------------

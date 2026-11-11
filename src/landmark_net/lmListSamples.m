@@ -11,6 +11,9 @@ function samples = lmListSamples(dataroot, varargin)
 %     folder   registration folder
 %     volfile  the 20 um registration volume
 %     work     folder that may hold elastix_temp/fixed.txt ('' if none)
+%     extravol further channels of the same volume on the same grid (cell
+%              of files; only for 'ExtraBrains' folders with one
+%              chan_N_sample_register_20um.tif per channel)
 %
 %   A mouse that appears in more than one brains_* folder is listed once,
 %   with the volume its landmarks were placed on: the first folder in
@@ -35,19 +38,20 @@ function samples = lmListSamples(dataroot, varargin)
 %       name       the animal: the folder holding the registration, or its
 %                  parent when the registration folder is called 'lightsuite*'
 %       folder     the registration folder: transform_params.mat with
-%                  'sliceids_in_sample_space', and elastix_forward/ with one
-%                  B-spline file per section
+%                  'sliceids_in_sample_space' (elastix_forward/ with one
+%                  B-spline file per section is used when it is there)
 %       clickfile  the landmark file: atlas2histology_tform.mat in the
 %                  registration folder, or the one in its parent folder when
 %                  only that one has one entry per registered section (the
 %                  sections were processed again after registering, and the
 %                  GUI then saved a new, nearly empty file)
 %       imgsource  'register' when sample_register_20um.tif has one page per
-%                  registered section, else 'registered' (rebuilt from
-%                  volume_registered/, see LMSLICEIMAGES)
+%                  registered section; else 'centered' (the original
+%                  sections of volume_centered/, re-aligned, see
+%                  LMSLICERECOVERIMAGES); else 'registered' (rebuilt from
+%                  volume_registered/, needs the B-spline files)
 %
-%                 A folder without B-spline files is skipped (its landmarks
-%                 cannot be put on the images), as is one without any images.
+%                 A folder without any of these images is skipped.
 %                 When an animal has several registrations (e.g. 'lightsuite'
 %                 and 'lightsuite_old'), the most recent transform_params.mat
 %                 wins. The other fields of a section sample are '' (volfile,
@@ -63,7 +67,7 @@ parse(ip, varargin{:});
 workroot = char(ip.Results.WorkRoot);
 
 samples = struct('name', {}, 'kind', {}, 'folder', {}, 'volfile', {}, 'work', {}, ...
-    'clickfile', {}, 'imgsource', {});
+    'clickfile', {}, 'imgsource', {}, 'extravol', {});
 %--------------------------------------------------------------------------
 sets = dir(fullfile(dataroot, 'brains_*'));
 sets = sets([sets.isdir]);
@@ -98,7 +102,7 @@ for is = 1:numel(sets)
             end
         end
         samples(end+1) = struct('name', dd(ii).name, 'kind', 'brain', 'folder', folder, ...
-            'volfile', fullfile(folder, vf(1).name), 'work', work, 'clickfile', '', 'imgsource', ''); %#ok<AGROW>
+            'volfile', fullfile(folder, vf(1).name), 'work', work, 'clickfile', '', 'imgsource', '', 'extravol', {{}}); %#ok<AGROW>
     end
 end
 %--------------------------------------------------------------------------
@@ -111,7 +115,7 @@ for ii = 1:numel(dd)
         continue
     end
     samples(end+1) = struct('name', dd(ii).name, 'kind', 'cord', 'folder', folder, ...
-        'volfile', '', 'work', '', 'clickfile', '', 'imgsource', ''); %#ok<AGROW>
+        'volfile', '', 'work', '', 'clickfile', '', 'imgsource', '', 'extravol', {{}}); %#ok<AGROW>
 end
 %--------------------------------------------------------------------------
 % registered light-sheet brains given by their registration folder
@@ -140,8 +144,12 @@ for ee = 1:numel(ip.Results.ExtraBrains)
     if isempty(vf)
         continue
     end
+    % the other channels of the same volume, for training on several channels
+    ev = dir(fullfile(folder, 'chan_*_sample_register_20um.tif'));
+    ev = ev(~strcmp({ev.name}, vf(1).name));
     samples(end+1) = struct('name', name, 'kind', 'brain', 'folder', folder, ...
-        'volfile', fullfile(folder, vf(1).name), 'work', folder, 'clickfile', '', 'imgsource', ''); %#ok<AGROW>
+        'volfile', fullfile(folder, vf(1).name), 'work', folder, 'clickfile', '', 'imgsource', '', ...
+        'extravol', {fullfile(folder, {ev.name})}); %#ok<AGROW>
 end
 %--------------------------------------------------------------------------
 sliceroots = cellstr(ip.Results.SliceRoot);
@@ -159,7 +167,7 @@ end
 %==========================================================================
 function S = listSliceSamples(root)
 S = struct('name', {}, 'kind', {}, 'folder', {}, 'volfile', {}, 'work', {}, ...
-    'clickfile', {}, 'imgsource', {});
+    'clickfile', {}, 'imgsource', {}, 'extravol', {});
 f = [dir(fullfile(root, 'transform_params.mat')); dir(fullfile(root, '*', 'transform_params.mat')); ...
     dir(fullfile(root, '*', '*', 'transform_params.mat')); dir(fullfile(root, '*', '*', '*', 'transform_params.mat'))];
 when = zeros(0, 1);
@@ -171,9 +179,6 @@ for ii = 1:numel(f)
     T    = load(fullfile(folder, 'transform_params.mat'), 'sliceids_in_sample_space');
     Nsec = numel(T.sliceids_in_sample_space);
     nfwd = numel(dir(fullfile(folder, 'elastix_forward', '*_slice_bspline_atlas_to_samp_20um.txt')));
-    if nfwd ~= Nsec
-        continue                                   % B-spline files missing
-    end
     % the landmark file with one entry per registered section
     [parent, leaf] = fileparts(folder);
     cand = {fullfile(folder, 'atlas2histology_tform.mat'), fullfile(parent, 'atlas2histology_tform.mat')};
@@ -193,7 +198,10 @@ for ii = 1:numel(f)
     regf = fullfile(folder, 'sample_register_20um.tif');
     if exist(regf, 'file') && numel(imfinfo(regf)) == Nsec
         imgsource = 'register';
-    elseif ~isempty(dir(fullfile(folder, 'volume_registered', 'chan01_*.tif*')))
+    elseif ~isempty(dir(fullfile(folder, 'volume_registered', 'chan01_*.tif*'))) && ...
+            ~isempty(dir(fullfile(folder, 'volume_centered', 'chan*.tif*')))
+        imgsource = 'centered';                    % the original sections, re-aligned
+    elseif ~isempty(dir(fullfile(folder, 'volume_registered', 'chan01_*.tif*'))) && nfwd == Nsec
         imgsource = 'registered';
     else
         continue
@@ -203,7 +211,7 @@ for ii = 1:numel(f)
         [~, name] = fileparts(parent);
     end
     s = struct('name', name, 'kind', 'section', 'folder', folder, 'volfile', '', 'work', '', ...
-        'clickfile', clickfile, 'imgsource', imgsource);
+        'clickfile', clickfile, 'imgsource', imgsource, 'extravol', {{}});
     iold = find(strcmp({S.name}, name), 1);
     if ~isempty(iold)
         if f(ii).datenum <= when(iold)

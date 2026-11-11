@@ -24,6 +24,11 @@ function [X, T, W, npos] = lmMakePatch(D, ctr, A, P, varargin)
 %                through a registration). They are rendered as a density.
 %     weaksigma  (optional) width of their Gaussians, overriding 'WeakSigma'
 %     weakscale  (optional) factor on 'WeakAmplitude' for this volume
+%     xextra, chanweight  (optional, planes only) further channels of the
+%                same sample, a cell of volumes the size of D.xq, and the
+%                weight of each channel [xq, xextra{1}, ...] in the patch
+%                (e.g. [0 1] for the second channel alone, [.5 .5] for a
+%                blend). Without chanweight the patch is D.xq.
 %   Outputs
 %     X      patch, single (gpuArray if the GPU is in use), network input
 %     T      target in [0 1]: the density of D.weak, and on top of it a
@@ -78,7 +83,17 @@ sz3 = ctr(3) + A(3,1) * ic + A(3,2) * ir + A(3,3) * ip3;
 if isplane
     % a tilted plane touches few voxels of a thick block: read just those,
     % the 8 neighbours of every pixel, and interpolate between them here
-    X = planeInterp(D.xq, sx, sy, sz3) * single(3 / 65535);
+    if isfield(D, 'chanweight') && ~isempty(D.chanweight)
+        % several channels of the same sample, mixed
+        vols = [{D.xq}, D.xextra(:)'];
+        X    = zeros(Ps, 'single');
+        for c = find(D.chanweight(:)' ~= 0)
+            X = X + single(D.chanweight(c)) * planeInterp(vols{c}, sx, sy, sz3);
+        end
+        X = X * single(3 / 65535);
+    else
+        X = planeInterp(D.xq, sx, sy, sz3) * single(3 / 65535);
+    end
     if opt.UseGPU, X = gpuArray(X); end
 else
     % the part of the volume that is needed
