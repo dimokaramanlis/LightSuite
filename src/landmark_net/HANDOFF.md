@@ -1,7 +1,8 @@
 # Landmark network: handoff
 
-Written 2026-11-10 for whoever continues this work. Branch `landmark-net` of
-LightSuite; everything is in `src/landmark_net/` plus `demos/ls_landmark_net.m`.
+Rewritten 2026-11-11 for whoever continues this work. Branch `landmark-net`
+of LightSuite (not pushed); everything is in `src/landmark_net/` plus
+`demos/ls_landmark_net.m`.
 
 ## What this is
 
@@ -10,370 +11,314 @@ template) or a single 2D section and returns a saliency map, and from it a
 point cloud for downstream use such as point-cloud registration. The points
 are the user's registration landmarks generalised: the network is trained on
 the landmark pairs users placed in the control point GUIs, and the cloud must
-contain the places users clicked. Every point sits on an intensity edge of the
-data.
+contain the places users clicked. Every point sits on an intensity edge of
+the data.
+
+## State in one paragraph
+
+Four versions exist. Version 1 (split by animal) is superseded and its
+dataset and evaluations were deleted on 2026-11-11 at the user's request;
+its model files remain. Versions 2, 3 and 4 use the click-level split and
+the same test clicks, so they can be compared. **Version 2** is the plain
+model, **version 3** adds slices cut on the planes the GUI showed (no
+measurable change), **version 4** adds multi-channel training and five more
+sectioned brains (slightly worse on light-sheet brains at equal point
+counts, see Results). Which one becomes the default is the user's call; no
+file has been declared "the" model.
 
 ## Pipeline
 
 | step | function | what it does |
 |---|---|---|
-| samples | `lmListSamples` | finds registered brains and cords under the dataset root |
-| clicks | `lmBrainClicks`, `lmCordClicks`, `lmCordVolume` | user landmarks in voxel coordinates of the stored volume, and the paired atlas landmarks |
-| orientation | `lmSampleOrientation`, `lmOrient` | orientation vector and the rotation `R0` (atlas offset to volume offset) from the registration |
-| dataset | `lmBuildDataset` | one `.mat` per volume: quantised volume `xq`, clicks `pts`, clicks snapped to edges `snap`, other users' landmarks carried in through the atlas `ignore`, `permvec`, `R0`; `index.mat` |
+| samples | `lmListSamples` | registered brains, cords, extra brains by folder, sectioned brains under slice roots |
+| clicks | `lmBrainClicks`, `lmCordClicks`, `lmCordVolume`, `lmSliceClicks` | user landmarks in voxels of the stored volume / pixels of the 20 µm sections, and the paired atlas landmarks |
+| click planes | `lmClickPlanes`, `lmAddClickPlanes` | the GUI slice each landmark was clicked on (`planedim`, `planeQ`) |
+| section images | `lmSliceImages`, `lmSliceRecoverImages`, `lmSliceAtlasToSection` | the 20 µm sections the landmarks were placed on, all channels; atlas points onto sections |
+| orientation | `lmSampleOrientation`, `lmOrient` | orientation vector and rotation `R0` (atlas offset to volume offset) |
+| dataset | `lmBuildDataset` | one `.mat` per sample and `index.mat` |
 | edges | `lmNormalizeVolume`, `lmNetInput`, `lmEdgeMap`, `lmSnapToEdge` | intensity scale, thin contrast edges, snapping |
 | training | `lmBuildNetwork`, `lmMakePatch`, `lmTrainNetwork` | 2D ResNet-18 U-Net trained on slices |
 | inference | `lmPredictHeatmap` | an image directly; a volume slice by slice along its three dimensions, averaged |
 | points | `lmExtractPoints`, `lmDetectLandmarks` | edge voxels with high score, thinned to 4 voxels apart, sub-voxel refined |
-| evaluation | `lmEvaluate`, `lmEvaluateSample` | recall-based threshold, per-sample clouds and figures, summary figures |
+| evaluation | `lmEvaluate`, `lmEvaluateSample`, `lmEvaluateSections`, `lmPlotSaliency`, `lmMagma` | recall-based threshold, clouds, figures |
+
+Dataset file contents: `xq` (quantised volume or section stack), `pts`,
+`snap`, `issnapped`, `ignore` (other users' landmarks carried in through the
+atlas), `clicksplit` (1 train, 2 validation, 3 test), `permvec`, `R0`,
+`planedim`/`planeQ` (brains, cords), `xqextra`/`channames` (further
+channels), and for sections `secA`, `atlaspts`, `imgsource`.
 
 ## Where things are
 
-- Input data: `D:\LightSuiteZenodo\data` (34 TRAP2 brains, 9 barrel brains of
-  which 2 are duplicates, 5 cords). Read-only.
-- `D:\DATA_folder\Mice\<id>\Anatomy\elastix_temp\fixed.txt`: needed for 9
-  brains, see "Click geometry". Read-only.
-- `D:\LightSuiteLandmarkNet\dataset`: 48 files, 18 GB.
-- `D:\LightSuiteLandmarkNet\model\landmark_net.mat`: the current model
-  (variable `model`: `net`, `detect.Threshold`, `detect.MinE`, `detect.MinDist`,
-  `trainopts`, `log`, `split`). `r18_iter6000_model.mat` and
-  `r18_iter7500_model.mat` are earlier stages; the other `.mat` files there
-  are from abandoned 3D attempts.
-- `D:\LightSuiteLandmarkNet\evaluation`: validation + test samples and both
-  atlases. `evaluation_train`: the training samples, same threshold.
-- Atlases are found on the MATLAB path: `average_template_10.nii.gz`
-  (`D:\AllenAtlas\2020_annotation`), cord atlas via `Segments.csv`.
-- `src/landmark_net` is not on the saved MATLAB path: `addpath` it.
+Read-only inputs (never write there):
+- `D:\LightSuiteZenodo\data`: 41 brains (two `brains_*` folders), 5 cords.
+- `D:\DATA_folder\Mice\<id>\Anatomy`: elastix point files for 9 brains
+  (`WorkRoot`), and the extra brains DK038, DK041, YX063.
+- `K:\localization_imaging`: extra brains YX065-YX071
+  (`*_1p25x\lightsuite`, two channels each), sectioned brains AM129, AM156,
+  DK036, YX025.
+- `D:\AnasBrains`: sectioned brains AM130, AM181, YX029, and
+  `IoannaData\CGF027/028/033/034/035_Gria1`.
+
+Outputs, `D:\LightSuiteLandmarkNet`:
+- `dataset_v3` (22 GB, 70 files): the only dataset on disk. 51 brains, 5
+  cords, 12 sectioned brains, both atlases; 29,059 sample landmarks.
+- `model\landmark_net.mat` (v1, 10,000 it.), `model_slices` (v1 fine-tuned
+  on three sectioned brains), `model_v2`, `model_v3`, `model_v4`: one
+  `landmark_net.mat` each (variable `model`: `net`, `detect.Threshold`,
+  `detect.MinE`, `detect.MinDist`, `trainopts`, `log`, `split`).
+- `evaluation_v2`, `evaluation_v3`, `evaluation_v4`: per sample
+  `<name>_saliency.png`, `_points.png`, `_cloud.png`, `_points.csv` (`;`
+  delimiter), `<animal>_section_NNN.png`, `summary_*.png`, `evaluation.mat`
+  (3 GB), `evaluation_sections.mat`.
+- `plot_test2`: check figures from 2026-11-11 (`am181_recover.png`,
+  `check_CGF*.png`, `ds3_*.png`); can be deleted.
+
+Atlases are found on the MATLAB path (`average_template_10.nii.gz`, cord
+atlas via `Segments.csv`). `src/landmark_net` is not on the saved MATLAB
+path: `addpath(genpath('<repo>\src'))`.
+
+To rebuild everything (the call that made `dataset_v3`; 3.8 hours, of which
+the section re-alignment is a large part):
+
+```matlab
+extra = {'D:\DATA_folder\Mice\DK038\Anatomy', 'D:\DATA_folder\Mice\DK041\Anatomy', ...
+    'D:\DATA_folder\Mice\YX063\Anatomy', ...
+    'K:\localization_imaging\20260724_YX065_1p25x\lightsuite', ...   % ... YX066, YX067
+    'K:\localization_imaging\20260925_YX068_1p25x\lightsuite'};      % ... YX069-YX071
+index = lmBuildDataset('D:\LightSuiteZenodo\data', 'D:\LightSuiteLandmarkNet\dataset_v3', ...
+    'WorkRoot', 'D:\DATA_folder\Mice', 'ExtraBrains', extra, ...
+    'SliceRoot', {'D:\AnasBrains', 'K:\localization_imaging'}, 'SplitBy', 'click', 'Workers', 4);
+lmTrainNetwork(datasetdir, modeldir, 'Iterations', 8000);
+L = load(fullfile(datasetdir, 'index.mat'));
+lmEvaluate(datasetdir, modelfile, evaldir, ...
+    'Samples', L.index.name(~strcmp(L.index.kind, 'section')), 'Splits', {'train'});
+```
+
+The full argument list is saved as `buildopts` in `index.mat`. Do not pass
+`D:\DATA_folder\Mice` as a slice root (it yields a sample called "Anatomy").
 
 ## Design decisions and why
 
-Each of these was reached by measurement; the alternatives were tried and
-failed.
+Each was reached by measurement; the alternatives were tried and failed.
 
 1. **Target is the click density across users, not a sample's own clicks.**
    A brain has about 270 clicks; another user clicks the same structures at
-   other points. Scoring edge voxels by where other users clicked (carried
-   through atlas and registration) predicts a held-out brain's clicks with AUC
-   0.95-0.97. Trained on own clicks only, every variant stayed at AUC 0.68
-   (edge strength alone gives 0.61-0.71). The target is the sum of Gaussians
-   (height `WeakAmplitude` 0.1, sigma 4.5 voxels) over other users' landmarks,
-   capped at 1, plus a peak of 1 (sigma 2.5) at the sample's own snapped
-   clicks. On the atlases the density is the whole target.
+   other points. Trained on own clicks only, every variant stayed at AUC
+   0.68 (edge strength alone gives 0.61-0.71); the density target gives
+   0.92-0.96. The target is the sum of Gaussians (height `WeakAmplitude`
+   0.1, sigma 4.5 voxels) over other users' landmarks, capped at 1, plus a
+   peak of 1 (sigma 2.5) at the sample's own snapped clicks. On the atlases
+   the density is the whole target. The amplitude is scaled by 31 / number
+   of brain users (cords: 2 x 31 / number of cords) so the target level does
+   not depend on how many animals there are.
 2. **Atlas orientation.** Slices are cut in atlas orientation using `R0`,
-   then mirrored left-right (brains), rotated up to 25 degrees about a random
+   mirrored left-right (brains), rotated up to 25 degrees about a random
    axis, zoomed. Random axis permutations made learning far too slow.
-3. **2D network on slices.** Users annotate on slices. A 2D pass over the data
-   is cheap; the 3D U-Nets at 20 µm and 40 µm were too slow to converge. The
-   encoder is an ImageNet-pretrained ResNet-18 (support package "Deep Learning
-   Toolbox Model for ResNet-18 Network", installed on this machine).
-4. **Volumes: three slicing directions, averaged.** Mean was marginally better
-   than max and geometric mean on all validation volumes.
-5. **Sharpness comes from the edge map, not the network.** The heatmap picks
-   which structures count; points are only placed on non-maximum-suppressed
-   contrast edges and refined across the edge.
-6. **Cords: density scaled by 2 x nBrains / nCords** (15.5). With 4 training
-   cords against 31 brains the unscaled cord targets sat below any threshold
-   calibrated on brains.
-7. **Threshold by click recall.** Default threshold = the score at which 90%
-   of the validation users' clicks have a point within 6 voxels (120 µm).
-   A tolerance of 4 voxels cannot be met because points are kept 4 voxels
-   apart.
+3. **2D network on slices**, ImageNet-pretrained ResNet-18 encoder (support
+   package installed). 3D U-Nets at 20 and 40 µm were too slow to converge.
+   ResNet-50 was considered and not tried: the labels are the limit, the
+   strides are the same, it would be 2-3 times slower, and its support
+   package is not installed.
+4. **Volumes: three slicing directions, averaged** (marginally better than
+   max and geometric mean).
+5. **Sharpness comes from the edge map, not the network.** Points are only
+   placed on non-maximum-suppressed contrast edges and refined across the
+   edge.
+6. **Threshold by click recall.** Default threshold = the score at which 90%
+   of validation clicks have a point within 6 voxels (120 µm). 4 voxels
+   cannot be met because points are kept 4 voxels apart.
+7. **Split by click** (`'SplitBy', 'click'`, fractions 0.8/0.1/0.1). Every
+   animal trains; its validation and test clicks are not positives and get
+   no loss around them, in the sample itself and wherever they are carried
+   (other samples, atlas). The "val" loss the trainer prints is then on
+   fixed slices of every fifth training sample.
+8. **GUI planes** (version 3 on, `'GuiPlaneFraction'` 0.5). Half of the
+   slices through a landmark are cut on the plane the user saw when placing
+   it, augmented in that plane only. See "Click planes".
+9. **Channels** (version 4, `'ExtraChannelFraction'` 0.5). The network stays
+   single-channel. Half of the slices of a multi-channel sample show another
+   channel alone (40% of those) or a blend with the registration channel
+   (60%, weight 0.2-0.8). `lmMakePatch` does the mixing (`xextra`,
+   `chanweight`); verified exact against single-channel patches.
+10. **Sections** are stacks of unrelated planes: a slice is one page, rotated
+    to atlas coronal with `secA`, augmented in plane; other users'
+    landmarks go on the nearest section with their distance from its plane.
 
 ## Click geometry (do not redo)
 
 - Brain atlas clicks are stored directly, in the 20 µm template
   (`imresize3(average_template_10, 0.5)`).
-- Brain sample clicks are stored in the GUI's pre-aligned frame. The
-  pre-alignment is rebuilt exactly by `lmBrainClicks`: from `ori_trans` in the
-  landmark file; or as `fit(atlas clicks -> GUI clicks) o affine`, where the
-  right one of two historical fitting rules is recognised because only it
-  returns a similarity; or, for YX014, YX015, YX016, YX019, YX021, YX026,
-  YX027, YX028, YX050, from the elastix point file in `D:\DATA_folder`.
-  Checked against those point files for 36 brains: agreement 1e-8 voxels
-  (YX003: 0.44).
-- `regopts.mat` in `D:\DATA_folder` is not a reliable source of the
-  pre-alignment (overwritten by later runs).
-- Cord clicks are on the straightened volume, rebuilt by `lmCordVolume`; the
-  atlas clicks go back through `regopts.affine_atlas_to_samp` and the
-  rostrocaudal flip. Consistency check passes at 1e-13.
+- Brain sample clicks are stored in the GUI's pre-aligned frame, rebuilt
+  exactly by `lmBrainClicks`: from `ori_trans` in the landmark file; or as
+  `fit(atlas clicks -> GUI clicks) o affine` (the right one of two
+  historical fitting rules is recognised because only it returns a
+  similarity); or, for YX014, YX015, YX016, YX019, YX021, YX026, YX027,
+  YX028, YX050, from the elastix point file in `D:\DATA_folder`. Checked for
+  36 brains: agreement 1e-8 voxels (YX003: 0.44). `regopts.mat` there is not
+  a reliable source (overwritten by later runs).
+- Cord clicks are on the straightened volume (`lmCordVolume`); consistency
+  check passes at 1e-13.
 - The registration places a click's atlas partner 3-6 voxels (median) from
-  the click itself, which is why other users' landmarks are a density and not
-  exact labels.
+  the click, which is why other users' landmarks are a density.
 
-## Results (model after 10,000 iterations, threshold 0.244)
+### Click planes
 
-Ranking of clicks against all tissue edge voxels (AUC), held-out data:
-validation brains 0.92 and 0.945, held-out users' clicks on the atlas 0.92,
-cord atlas 0.85, held-out cord 0.79. A single slicing direction (what a 2D
-image gets) is within 0.01 of the fused volume.
+Each cell of a landmark file is one GUI slice; all its sample clicks share
+one integer coordinate of the GUI volume. For brains the GUI volume is the
+sample after the similarity pre-alignment, so the slices are oblique planes
+of the stored volume. `lmClickPlanes` recovers them (least-squares affine
+fit, polar part `Q`); the clicks are planar to 3e-9 voxels. The GUI frame is
+0.2-7 degrees from `R0` for brains; cords were all clicked on transverse
+slices. Atlas clicks carry their cardinal slice as an integer coordinate
+(about two thirds of them). `lmBuildDataset` calls `lmAddClickPlanes`.
 
-At the default threshold, clicks with a point within 120 µm:
+### Sectioned brains
 
-| sample | split | points | recall |
+- The GUI shows page k of `volume_for_inspection.tiff` (RGB of the first
+  three channels, 8 bit), rows and columns unchanged, 20 µm. A click is
+  stored `[k row col]`; the dataset has `[x y k]`.
+- Atlas clicks `[p - nlow, row, col]` are pixels of plane p of the atlas
+  after `tformrigid_allen_to_samp_20um` on `space3d_sample_20um`; nlow = 0
+  in all samples.
+- `lmSliceClicks` refits the per-section affine from the clicks and
+  requires it to equal the stored one (1e-13 on every section of all 12
+  animals): the click file is the one the registration used.
+- Atlas -> section (`lmSliceAtlasToSection`): rigid, nearest section plane,
+  the section's affine, then the inverse of the forward B-spline. Affine
+  only when the folder has no `elastix_forward` (the Ioanna animals: own
+  clicks then land 6-9 px off instead of under 3; acceptable for a density).
+- **Images.** `lmListSamples` picks the source:
+  - `register`: `sample_register_20um.tif` (registration channel) plus the
+    other channels from `volume_aligned`, resized. These are the sections
+    the user clicked on. AM129, AM130, AM156, DK036, YX025, YX029. Checked
+    against `volume_for_inspection.tiff` on five sections each: correlation
+    0.93-1.00 (channel 1), 0.86-1.00 (channel 2; one AM129 section 0.29,
+    not looked into).
+  - `centered`: the aligned sections no longer exist; the original sections
+    of `volume_centered` are reordered/flipped as in the decisions file and
+    moved rigidly onto the click grid by registering each to a pullback of
+    `volume_registered` (`lmSliceRecoverImages`). Real images, all
+    channels, no warping. AM181 and the five Ioanna animals. On AM130,
+    where the truth exists: within 1.6 px / 0.26 degrees. Fit correlation
+    per animal: median 0.80-0.87; AM181 has dim anterior sections with
+    bright debris where it drops to 0.3-0.4, but the images and clicks
+    agree by eye (`plot_test2\am181_recover.png`).
+  - `registered`: rebuilt from `volume_registered` through the B-spline.
+    Blurred, with interpolation rings; the user noticed AM181 section 12
+    looked warped. No longer used when `volume_centered` exists.
+- **AM181** was reprocessed after its registration: the registration has
+  65 sections, the current decisions file leaves 64. `lmSliceRecoverImages`
+  puts each removed page back in turn and keeps the best fit: page 12,
+  unmirrored (mean correlation 0.76 against 0.64-0.72 for the others). Its
+  clicks are in `D:\AnasBrains\AM181\atlas2histology_tform.mat` (parent
+  folder; the one in `lightsuite` is a later, nearly empty file).
+- `D:\AnasBrains\YX029\lightsuite_old` is ignored (fails the affine check;
+  the user confirmed).
+
+## Results
+
+Clicks with a point within 120 µm. Test clicks are the same 1,323 (brains)
+and 87 (cords) in all three versions. All 8,000 iterations.
+
+| | v2 | v3 (+ GUI planes) | v4 (+ channels, + 5 sectioned brains) |
 |---|---|---|---|
-| DK026, YX012, YX027, YX056 | validation | 64k-75k | 87-92% |
-| DK028, YX009, YX019, YX045, YX049 | test | 65k-79k | 80-92% |
-| YX031 | test | 70k | 72% |
-| cord05 | test | 27k | 83% |
-| atlas, held-out users | - | 47k | 81% |
-| cord atlas, held-out users | - | 25k | 88% |
+| threshold | 0.211 | 0.259 | 0.244 |
+| points per brain (median) | 129k | 109k | 146k |
+| brains, test clicks pooled | 89.3% | 88.4% | 89.4% |
+| brains, training clicks (median) | 91.5% | 89.7% | 90.2% |
+| cords, test clicks pooled | 93.1% | 88.5% | 93.1% |
+| brain atlas, test clicks | 84.1% | 80.5% | 84.3% (5,472 clicks) |
+| cord atlas, test clicks | 93.1% | 90.8% | 87.4% |
 
-With about 5,000 points per brain the network finds 40-55% of a held-out
-user's clicks; a cloud of the same size made of the strongest edges or of
-random edge voxels finds about 5%. At the default threshold the cloud is so
-dense that random edge voxels also reach 50-70% on brains.
+The rows above mix map quality with cloud density (the calibrated threshold
+differs). At a fixed number of points, pooled over brains (5k / 20k / 60k):
+
+| | v2 | v3 | v4 |
+|---|---|---|---|
+| brains | 37 / 63 / 80 % | 36 / 62 / 81 % | 34 / 56 / 77 % |
+| cords | 53 / 86 / 97 % | 44 / 87 / 99 % | 49 / 86 / 100 % |
+| brain atlas | 35 / 60 / 80 % | 35 / 59 / 81 % | 32 / 56 / 79 % |
+
+For reference (v2): the strongest edges give 4 / 14 / 41 % and random edge
+voxels 6 / 23 / 54 % on brains.
+
+Sections, each section alone as a 2D image, all clicks (mostly training):
+
+| animal | v3 AUC | v4 AUC | v4 recall (edge / random at same count) |
+|---|---|---|---|
+| AM129 | 0.928 | 0.915 | 78% (81 / 49) |
+| AM130 | 0.882 | 0.853 | 66% (64 / 49) |
+| AM156 | 0.943 | 0.926 | 90% (88 / 45) |
+| AM181 | 0.871 (rebuilt images) | 0.859 (original images) | 63% (59 / 41) |
+| DK036 | 0.919 | 0.908 | 87% (79 / 64) |
+| YX025 | 0.911 | 0.892 | 92% (81 / 66) |
+| YX029 | 0.879 | 0.860 | 61% (54 / 41) |
+| CGF027-035 | - | 0.83-0.88 | 74-82% (56-67 / 53-62) |
+
+How to read this:
+- **GUI planes changed nothing measurable** (v2 against v3 at fixed
+  budgets). Expected: the planes are only 0.2-7 degrees from atlas planes,
+  which the random tilt already covered.
+- **Version 4 is 1-7 points lower on light-sheet brains at fixed budgets and
+  0.01-0.03 lower in section AUC** on the animals both versions have. The
+  likely cause is that a fifth of the section slices and of the YX065-071
+  slices now show a non-registration channel alone, on which the clicks
+  were not placed; it was not tested separately. What version 4 buys is
+  five more animals and exposure to other stains, which these tests (all on
+  the registration channel) do not measure.
+- Training-click recall is not 100%: points are restricted to edge ridges
+  and thinned to 4 voxels, and 5-9% of clicks have no edge nearby.
+- For cords the network beats random edge points only for small clouds.
+- Version 1 numbers (split by animal) are not comparable; they were 80-92%
+  on held-out brains with 65k-79k points.
+
+Timing: `lmDetectLandmarks` about 65 s per brain with a free GPU, under 1 s
+for a 2D image. Training 0.67-0.8 s per iteration. Evaluation about 2 hours.
 
 ## Known weaknesses
 
-- **Cords.** Only 4 training cords. At the default threshold the network is
-  no better than random edge voxels on the held-out cord (83% against 91%).
-- **Clicks without an edge.** 5-9% of clicks per brain have no contrast edge
-  within 3 voxels; they are left out of training and can only be matched by
-  the nearest edge point.
-- **YX031** has 630 clicks, many in places other users do not click.
-- **Tilt.** Training covers tilts of about 25 degrees from atlas orientation.
-  DK025 and YX015 are tilted 43-49 degrees after the standard permutation and
-  YX026 is mounted upside down; such samples need a correct orientation
-  vector, or more rotation in training.
+- **Single sections** are much harder than volumes (AUC 0.83-0.93 against
+  0.92-0.96): one view, no averaging over three planes.
+- **Cords.** Five animals.
+- **Clicks without an edge** (5-9% per brain) are left out of training.
+- **Tilt.** Training covers about 25 degrees from atlas orientation; DK025
+  and YX015 are tilted 43-49 degrees after the standard permutation, YX026
+  is mounted upside down. Such samples need a correct orientation vector.
 - The 2D path expects an image laid out like a slice of an atlas-oriented
-  volume. It is not told which plane it is.
+  volume; it is not told which plane it is.
+- YX031, YX032, YX044, YX014 are the weakest brains.
 
 ## Open items
 
-1. **Slices from `D:\AnasBrains`** (requested 2026-11-10): done for three
-   animals, see "Slices from D:\AnasBrains" below; the IoannaData brains
-   are not usable as they are.
-2. **Exact GUI planes** (deferred by the user): train on the oblique planes
-   the GUI actually showed, in which several clicks lie exactly, instead of
-   atlas planes with random tilt. The pre-alignment needed for this is what
-   `lmBrainClicks` reconstructs.
-3. A final model trained on all samples (the current one never saw the
-   validation and test samples).
+1. **Choose the default model** (v2, v3 or v4) and, if wanted, copy it to
+   `model\landmark_net.mat`.
+2. **Channel augmentation**: test `'ExtraChannelFraction'` lower, or blends
+   only (no other channel alone), to see whether the small loss of version
+   4 goes away. Needs an evaluation on non-registration channels to show
+   the benefit; none exists yet.
+3. AM129: one section whose second channel correlates only 0.29 with the
+   inspection volume; not looked into.
+4. The dataset build took 3.8 hours for 70 samples; the brain volumes
+   themselves took most of it this time (K: drive, 10 workers started
+   instead of the 4 requested). Not investigated.
+5. `evaluation_v2` and `evaluation_v3` (4 GB each) can be deleted once a
+   default model is chosen.
 
 ## Practical traps
 
-- One GPU job at a time on this machine (RTX A4000 16 GB, 64 GB RAM). Two
-  MATLAB trainings at once crash each other, and each holds about 16 GB of
-  RAM for the volumes.
+- One GPU job at a time (RTX A4000 16 GB, 64 GB RAM). Training and
+  evaluation each hold about 16 GB of RAM; with another large MATLAB session
+  open the machine runs out (an evaluation was killed for that on
+  2026-11-11).
 - Do not edit `lmTrainNetwork.m`, `lmMakePatch.m`, `lmNetInput.m` or
   `lmBuildNetwork.m` while a training is running.
-- Scripted `sed` inserts into `.m` files fail silently when the pattern does
-  not match. Check with `grep` after every scripted edit.
-- `git` is available in Git Bash, not in PowerShell. MATLAB:
-  `"/c/Program Files/MATLAB/R2024a/bin/matlab" -batch "script"`.
+- MATLAB figures larger than the screen are laid out unreliably: draw
+  scaled, export at higher resolution. `panel` overrides axis fonts; the
+  colour-bar scale is written with `text`.
+- `git` is in Git Bash, not PowerShell. MATLAB:
+  `"/c/Program Files/MATLAB/R2024a/bin/matlab" -batch "script"`. Write
+  scripts to a file; shell here-documents with MATLAB quotes fail.
 - Exports use `;` as the CSV delimiter.
 - The working tree has unrelated uncommitted changes by the user outside
-  `src/landmark_net`; commit only landmark-net files.
-
-## Slices from D:\AnasBrains
-
-Added 2026-11-10. Brains cut into physical sections and registered with the
-slice module (`registerSlicesToAtlas`), with the landmarks users placed in
-`matchControlPointsInSlices`. New kind `section` in the dataset.
-
-### What was added
-
-| animal | sections | landmarks | images | split |
-|---|---|---|---|---|
-| AM130 | 81 (80 um) | 2154 | `sample_register_20um.tif` | train |
-| AM181 | 65 (80 um) | 1822 | rebuilt from `volume_registered` | train |
-| YX029 | 73 (70 um) | 2064 | `sample_register_20um.tif` | test |
-
-Files `D:\LightSuiteLandmarkNet\dataset\{AM130,AM181,YX029}.mat`, rows
-appended to `index.mat` (copy of the old index: `index_before_slices.mat`).
-The 48 old files and their rows are byte-for-byte untouched (checked:
-`isequaln` on the old rows, file dates). Reproduce with
-`lmBuildDataset(..., 'SliceRoot', 'D:\AnasBrains', 'Kinds', {'section'})`
-(see `demos/ls_landmark_net.m`, step 1b).
-
-Not used:
-- **IoannaData (CGF027, 028, 033, 034, 035; 7291 landmarks)**: no
-  `elastix_forward`/`elastix_reverse` files, no 20 um section images, no
-  `volume_aligned`. The clicks pass the affine check, but without the
-  B-spline they cannot be put on any image: affine-only carrying misses the
-  clicks by a median of 6-7 pixels on the other animals. `volume_centered`
-  is pre-alignment (dated after the registration, other size than
-  `sliceinfo.size_proc`) and the per-section rigid alignment was never
-  saved. Recovering them would need the original `lightsuite` folders
-  (`E:\Ioanna_Project\...`, not on this machine) or estimating the rigid
-  alignment per section.
-- `YX029\lightsuite_old`: an earlier registration of the same animal whose
-  clicks fail the affine check (11). The newest registration wins.
-
-### Conventions (from the GUI and registration code)
-
-- The GUI shows page k of `volume_for_inspection.tiff` permuted [3 1 2]:
-  rows and columns unchanged, 20 um. A click is stored `[k row col]`; the
-  dataset has `[x y k] = [col row k]`. `alignSliceVolume` resamples
-  `sample_register_20um.tif` from the same aligned sections onto the same
-  grid; its pages correlate 0.97-1.00 with channel 1 of the inspection
-  volume, best shift 0. The registration uses the clicks directly as pixels
-  of that file.
-- Atlas clicks `[p - nlow, row, col]` are pixels of plane p of the atlas
-  after `tformrigid_allen_to_samp_20um` on `space3d_sample_20um`. To the 20
-  um template: `intrinsicToWorld(Rout, row, p, col)`, inverse rigid,
-  AP + (atlasaplims(1)-1)/2. nlow = sliceids - saved plane = 0 in all
-  samples (`lmSliceClicks`).
-- Atlas -> section (`lmSliceAtlasToSection`): rigid, nearest section plane
-  (dz in 20 um), the section's affine, then the inverse of the FORWARD
-  B-spline file (elastix_forward, 20 um grid, origin 0) by fixed-point
-  iteration. Points where the iteration does not converge are dropped.
-- The rotation per section (`secA`) is the polar part of the rigid+affine
-  map around the section's landmarks: in-plane angles within +-11 degrees
-  (YX029 one at 21), no reflections.
-
-### Verification
-
-- Refitting `fitgeotform2d(atlas, hist, 'affine')` per section reproduces
-  `tformaffine_tform_atlas_to_image` to 1e-13 on every section of all
-  three (and of the IoannaData samples). This is the registration's own
-  consistency: the click file is the one it used.
-- The atlas plane the GUI showed (`imwarp` as in the GUI, 4 sections per
-  animal) vs. the template sampled at my mapping: correlation 1.0000, mean
-  difference 0.1-0.2 grey levels of ~90. The atlas-side conversion is exact.
-- Own atlas clicks carried back onto the sections land on the user's
-  clicks: median 0.27 px (YX029), 0.23 (AM181), 2.5 (AM130; an older
-  registration with a softer point weight); affine only would be 6-7 px.
-- Overlays (`slices_work\check1\*.png`, `evaluation_slices\dataset_*.png`):
-  clicks on the brain outline, ventricles, hippocampus, midline; other
-  users' landmarks fall on the same structures.
-- AM181 images: the sections were processed again after registration (64
-  pages vs 65 registered sections; the new pages correlate only 0.1-0.8
-  with the registered ones), and the GUI then saved a near-empty landmark
-  file in `lightsuite`. The registration's clicks are in
-  `D:\AnasBrains\AM181\atlas2histology_tform.mat` (affine check 2e-13).
-  Images are rebuilt from `volume_registered` (dated with the registration)
-  by mapping every 20 um pixel through `slicePointsToAtlas`, 2x2 samples.
-  Checked on AM130 against the true 20 um sections: correlation 0.85-0.94,
-  residual shift <= 0.5 px (10 um); visually the same, slightly blurrier.
-- 98-99% of section landmarks snap to an edge (median 1.0 px), against
-  91-98% for the light-sheet brains.
-
-### Training
-
-`lmTrainNetwork` draws a section sample with weight 0.17
-(`KindWeights [.5 .18 .11 .04 .17]`); a slice is one page only, rotated to
-atlas coronal with `secA`, mirrored/rotated (25 deg)/zoomed in plane. Other
-users' landmarks are rendered at their dz like off-plane landmarks of a
-volume. Fine-tuned from the 10,000-iteration checkpoint to 14,000
-(learning rate from 5.4e-5 down to 3e-6, 0.6 s/iter, 40 min), into
-`D:\LightSuiteLandmarkNet\model_slices\landmark_net.mat`. The old model is
-unchanged in `model\landmark_net.mat`, copy in
-`landmark_net_before_slices.mat`. Validation loss 0.1126 -> 0.1094.
-
-### Results (`evaluation_slices`, `evaluation_slices\after`)
-
-Held-out animal YX029, each section alone as a 2D image, 2064 landmarks:
-
-| | AUC | recall at default threshold | pts/section | edge / random, same count |
-|---|---|---|---|---|
-| before (thr 0.244) | 0.784 | 42.7% | 489 | 44.2% / 33.3% |
-| after (thr 0.260) | 0.836 | 49.2% | 412 | 40.4% / 29.9% |
-
-Training animals AM130 / AM181: AUC 0.80 / 0.77 -> 0.88 / 0.87.
-
-Validation brains (fused AUC, before -> after): DK026 0.945 -> 0.946,
-YX012 0.959 -> 0.960, YX027 0.923 -> 0.926, YX056 0.921 -> 0.924; recall at
-the recalibrated threshold 89.5 / 91.8 / 86.9 / 90.2% (before 89.9 / 92.1 /
-86.9 / 89.1%). Test brains within 1 point of before (YX031 71.6%), cord05
-84.3% (83.1), atlas held-out users 80.7% (80.8), cord atlas 91.9% (88.1).
-Nothing got worse beyond noise.
-
-Single sections remain much harder than volumes (AUC 0.84 vs 0.92-0.96):
-one view, no averaging over three planes, and YX029's user clicks ~28
-points per section, many in uniform tissue.
-
-### Open questions for the user
-
-1. Channel: the GUI showed an RGB composite of the first three channels;
-   the dataset uses the registration channel (DAPI) only.
-2. AM181: is the parent-folder landmark file the right one, and are images
-   rebuilt from `volume_registered` acceptable?
-3. YX029 as the held-out animal (possibly a different user from AM130/181;
-   70 vs 80 um sections). No section validation animal.
-4. IoannaData: can the original lightsuite folders (with elastix files and
-   `volume_for_inspection.tiff`) be copied? That would add 5 animals.
-5. `model_slices` is not yet the default model; copy it over
-   `model\landmark_net.mat` if wanted.
-
-## Version 2 (2026-11-11): click-level split, more brains, new figures
-
-Requested by the user after the slice data came in. Everything of version 1
-above is still on disk (`dataset`, `model`, `evaluation*`); version 2 lives
-in `dataset_v2`, `model_v2`, `evaluation_v2`.
-
-### What changed
-
-- **Split by click, not by animal** (`lmBuildDataset(..., 'SplitBy', 'click')`,
-  `'ClickFractions'` default [0.8 0.1 0.1], `'Seed'`). Every landmark gets
-  `clicksplit` 1/2/3 (train/val/test), saved in each sample file. Every
-  animal is a training sample; its validation and test clicks are not used
-  as positives and are put on the ignore list (no loss around them), in the
-  sample itself and where they are carried to other samples and the atlas.
-  `lmTrainNetwork` has no validation volumes in this mode: the "val" loss it
-  prints is on fixed slices of every fifth training volume.
-- **Ten more light-sheet brains** (`'ExtraBrains'`, registration folders):
-  DK038, DK041, YX063 from `D:\DATA_folder\Mice\<id>\Anatomy`, YX065-YX071
-  from `K:\localization_imaging\*_1p25x\lightsuite`. Sectioned brains from
-  `D:\AnasBrains` and `K:\localization_imaging` (`'SliceRoot'` takes a cell
-  array): AM129, AM130, AM156, AM181, DK036, YX025, YX029. Do not pass
-  `D:\DATA_folder\Mice` as a slice root (it yields a sample called
-  "Anatomy").
-- Total: 51 brains, 5 cords, 7 sectioned brains, both atlases; 55,784
-  landmarks. The brain atlas pools 33,270 training landmarks, including the
-  atlas clicks of the sectioned brains.
-- **Figures** (`lmPlotSaliency`, `lmMagma`): magma, equal axes, six planes
-  per view, laid out with `panel` without white space, in atlas orientation.
-  `<name>_saliency.png`, `_points.png`, `_cloud.png`. A view much wider than
-  high (the long axis of a cord) gets one plane per row. Figures are drawn
-  scaled to fit the screen and exported at higher resolution, because MATLAB
-  does not lay out a figure larger than the screen reliably; the colour-bar
-  scale is written with `text` because `panel` overrides axis fonts.
-- `lmEvaluate` in click mode calibrates on the validation clicks of 8 brains
-  and reports recall on test clicks and on training clicks separately.
-
-### Results (8,000 iterations, 83 min; threshold 0.2107, MinE 0.0121)
-
-Clicks with a point within 120 um at the default threshold:
-
-| | clouds | test clicks | training clicks |
-|---|---|---|---|
-| 51 brains | 90k-150k points (median 129k) | pooled 89.3% of 1,323; per brain median 93%, range 62-100% | median 91.5%, range 78-97% |
-| 5 cords | 21k-32k | pooled 93.1% of 87 | median 89%, range 83-93% |
-| brain atlas | 74k | 84.1% of 4,098 | 83.5% |
-| cord atlas | 39k | 93.1% of 87 | 91.6% |
-
-Sections (whole dataset, mostly training clicks): AUC 0.87-0.94, 65-94%
-within 6 pixels.
-
-Recall of test clicks at a fixed number of points (pooled over brains /
-cords; network, strongest edges, random edge voxels):
-
-| points | brains | cords |
-|---|---|---|
-| 5,000 | 37 / 4 / 6 % | 53 / 18 / 37 % |
-| 20,000 | 63 / 14 / 23 % | 86 / 49 / 85 % |
-| 60,000 | 80 / 41 / 54 % | 97 / 100 / 100 % |
-
-Read these with care:
-
-- The version 2 clouds are about twice as dense as version 1 (median 129k
-  against about 70k points per brain) because the calibrated threshold is
-  lower. Part of the higher recall comes from that, not from a better map.
-  Use `'MaxPoints'` or a higher `'Threshold'` for a sparser cloud.
-- Test clicks now come from animals whose other clicks were trained on, so
-  version 1 and version 2 numbers are not directly comparable.
-- Training-click recall is not 100%: the points are restricted to edge
-  ridges and thinned to 4 voxels, and 5-9% of clicks have no edge nearby.
-  YX032, YX044, YX014 are the weakest brains.
-- For cords the network beats random edge points only for small clouds; a
-  cord has so few edge voxels that a 20k cloud covers it anyway.
-
-Timing of `lmDetectLandmarks`: about 65 s for a brain when the GPU is free
-(26 s edges, 33 s network), under 1 s for a 2D image.
-
-### Still open
-
-- Exact GUI planes (deferred by the user).
-- The slice agent's open questions (registration channel instead of RGB
-  composite, AM181 click file, `YX029\lightsuite_old`).
+  `src/landmark_net`; commit only landmark-net files. Do not push.
