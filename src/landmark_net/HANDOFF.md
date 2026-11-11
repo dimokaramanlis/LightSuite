@@ -295,3 +295,85 @@ points per section, many in uniform tissue.
    `volume_for_inspection.tiff`) be copied? That would add 5 animals.
 5. `model_slices` is not yet the default model; copy it over
    `model\landmark_net.mat` if wanted.
+
+## Version 2 (2026-11-11): click-level split, more brains, new figures
+
+Requested by the user after the slice data came in. Everything of version 1
+above is still on disk (`dataset`, `model`, `evaluation*`); version 2 lives
+in `dataset_v2`, `model_v2`, `evaluation_v2`.
+
+### What changed
+
+- **Split by click, not by animal** (`lmBuildDataset(..., 'SplitBy', 'click')`,
+  `'ClickFractions'` default [0.8 0.1 0.1], `'Seed'`). Every landmark gets
+  `clicksplit` 1/2/3 (train/val/test), saved in each sample file. Every
+  animal is a training sample; its validation and test clicks are not used
+  as positives and are put on the ignore list (no loss around them), in the
+  sample itself and where they are carried to other samples and the atlas.
+  `lmTrainNetwork` has no validation volumes in this mode: the "val" loss it
+  prints is on fixed slices of every fifth training volume.
+- **Ten more light-sheet brains** (`'ExtraBrains'`, registration folders):
+  DK038, DK041, YX063 from `D:\DATA_folder\Mice\<id>\Anatomy`, YX065-YX071
+  from `K:\localization_imaging\*_1p25x\lightsuite`. Sectioned brains from
+  `D:\AnasBrains` and `K:\localization_imaging` (`'SliceRoot'` takes a cell
+  array): AM129, AM130, AM156, AM181, DK036, YX025, YX029. Do not pass
+  `D:\DATA_folder\Mice` as a slice root (it yields a sample called
+  "Anatomy").
+- Total: 51 brains, 5 cords, 7 sectioned brains, both atlases; 55,784
+  landmarks. The brain atlas pools 33,270 training landmarks, including the
+  atlas clicks of the sectioned brains.
+- **Figures** (`lmPlotSaliency`, `lmMagma`): magma, equal axes, six planes
+  per view, laid out with `panel` without white space, in atlas orientation.
+  `<name>_saliency.png`, `_points.png`, `_cloud.png`. A view much wider than
+  high (the long axis of a cord) gets one plane per row. Figures are drawn
+  scaled to fit the screen and exported at higher resolution, because MATLAB
+  does not lay out a figure larger than the screen reliably; the colour-bar
+  scale is written with `text` because `panel` overrides axis fonts.
+- `lmEvaluate` in click mode calibrates on the validation clicks of 8 brains
+  and reports recall on test clicks and on training clicks separately.
+
+### Results (8,000 iterations, 83 min; threshold 0.2107, MinE 0.0121)
+
+Clicks with a point within 120 um at the default threshold:
+
+| | clouds | test clicks | training clicks |
+|---|---|---|---|
+| 51 brains | 90k-150k points (median 129k) | pooled 89.3% of 1,323; per brain median 93%, range 62-100% | median 91.5%, range 78-97% |
+| 5 cords | 21k-32k | pooled 93.1% of 87 | median 89%, range 83-93% |
+| brain atlas | 74k | 84.1% of 4,098 | 83.5% |
+| cord atlas | 39k | 93.1% of 87 | 91.6% |
+
+Sections (whole dataset, mostly training clicks): AUC 0.87-0.94, 65-94%
+within 6 pixels.
+
+Recall of test clicks at a fixed number of points (pooled over brains /
+cords; network, strongest edges, random edge voxels):
+
+| points | brains | cords |
+|---|---|---|
+| 5,000 | 37 / 4 / 6 % | 53 / 18 / 37 % |
+| 20,000 | 63 / 14 / 23 % | 86 / 49 / 85 % |
+| 60,000 | 80 / 41 / 54 % | 97 / 100 / 100 % |
+
+Read these with care:
+
+- The version 2 clouds are about twice as dense as version 1 (median 129k
+  against about 70k points per brain) because the calibrated threshold is
+  lower. Part of the higher recall comes from that, not from a better map.
+  Use `'MaxPoints'` or a higher `'Threshold'` for a sparser cloud.
+- Test clicks now come from animals whose other clicks were trained on, so
+  version 1 and version 2 numbers are not directly comparable.
+- Training-click recall is not 100%: the points are restricted to edge
+  ridges and thinned to 4 voxels, and 5-9% of clicks have no edge nearby.
+  YX032, YX044, YX014 are the weakest brains.
+- For cords the network beats random edge points only for small clouds; a
+  cord has so few edge voxels that a 20k cloud covers it anyway.
+
+Timing of `lmDetectLandmarks`: about 65 s for a brain when the GPU is free
+(26 s edges, 33 s network), under 1 s for a 2D image.
+
+### Still open
+
+- Exact GUI planes (deferred by the user).
+- The slice agent's open questions (registration channel instead of RGB
+  composite, AM181 click file, `YX029\lightsuite_old`).

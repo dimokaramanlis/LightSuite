@@ -32,6 +32,20 @@ index = lmBuildDataset(dataroot, datasetdir, 'WorkRoot', workroot);
 sliceroot = 'D:\AnasBrains';                  % searched for slice-module registrations
 index = lmBuildDataset(dataroot, datasetdir, 'WorkRoot', workroot, ...
     'SliceRoot', sliceroot, 'Kinds', {'section'});
+%% 1c. Alternative: everything in one go, split by click
+% For the final model: every animal is used for training and 10% of each
+% animal's landmarks are held out for calibration and 10% for testing.
+% 'ExtraBrains' adds registered light-sheet brains by their registration
+% folder; 'SliceRoot' can be several folders.
+%
+%   extra = {'D:\DATA_folder\Mice\DK038\Anatomy', ...
+%       'K:\localization_imaging\20260724_YX065_1p25x\lightsuite'};
+%   index = lmBuildDataset(dataroot, datasetdir, 'WorkRoot', workroot, ...
+%       'ExtraBrains', extra, 'SliceRoot', {sliceroot, 'K:\localization_imaging'}, ...
+%       'SplitBy', 'click');
+%
+% lmEvaluate then reports the held-out and the training landmarks of every
+% sample; pass 'Samples' to choose which samples get figures.
 %% 2. Training
 % Slices along the three atlas planes, ResNet-18 encoder, plus whole
 % sections of the sectioned brains. About 1.5 hours on an RTX A4000.

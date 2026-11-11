@@ -102,8 +102,13 @@ for k = 1:3
     tilew(k) = diff(box(oth(2), :)) + 1;
 end
 barfrac = 0.025;                                   % colour bar strip on the right
-cellw   = opt.Width * (1 - barfrac) / np;          % every tile is this wide on screen
-rowh    = cellw * tileh ./ tilew;                  % so each row is this high
+% a view whose tiles are much wider than high (the long axis of a cord) gets
+% one tile per row, so that it is not shrunk to a sliver
+ncol    = np * ones(1, 3);
+ncol(tilew ./ tileh > 3) = 1;
+nrow    = np ./ ncol;
+cellw   = opt.Width * (1 - barfrac) ./ ncol;       % width of a tile on screen
+rowh    = nrow .* cellw .* tileh ./ tilew;         % so each view is this high
 toph    = 34;                                      % title strip, pixels
 
 files = {[char(outprefix) '_saliency.png'], [char(outprefix) '_points.png'], [char(outprefix) '_cloud.png']};
@@ -119,7 +124,7 @@ for mode = 1:2
     p.pack('h', {1 - barfrac, barfrac});
     p(1).pack('v', num2cell(rowh / sum(rowh)));
     for k = 1:3
-        p(1, k).pack('h', np);
+        p(1, k).pack(nrow(k), ncol(k));
     end
     p.units  = 'mm';
     p.margin = [0.3 0.3 17 * sc, toph * sc * 25.4 / get(0, 'ScreenPixelsPerInch')];
@@ -133,7 +138,7 @@ for mode = 1:2
             s   = planes(k, j);
             idx = {':', ':', ':'}; idx{k} = s; idx{oth(1)} = r1; idx{oth(2)} = r2;
             g   = min(max((squeeze(xin(idx{:})) - glim(1)) / (glim(2) - glim(1)), 0), 1);
-            ax  = p(1, k, j).select();
+            ax  = p(1, k, ceil(j / ncol(k)), 1 + mod(j - 1, ncol(k))).select();
             if mode == 1
                 % saliency: the strongest value within a voxel of the plane
                 idx3 = idx; idx3{k} = max(s - 1, 1):min(s + 1, sz(k));
@@ -179,21 +184,33 @@ end
 %--------------------------------------------------------------------------
 % the whole cloud, projected along each dimension: same height, widths from
 % the shape of each projection
-ph   = 900;
-pw   = ph * tilew ./ tileh;
-fw   = sum(pw) / (1 - barfrac);
+long = max(tilew ./ tileh) > 3;                    % elongated sample: stack the projections
+if long
+    fw = opt.Width;
+    ch = min(fw * (1 - barfrac) * tileh ./ tilew, 0.25 * fw);
+    ph = sum(ch);
+else
+    ph = 900;
+    pw = ph * tilew ./ tileh;
+    fw = sum(pw) / (1 - barfrac);
+end
 sc   = min([1, 1800 / fw, 940 / (ph + toph)]);
 f    = figure('Visible', 'off', 'Color', 'k', 'Units', 'pixels', 'Position', [0 0 fw * sc, (ph + toph) * sc], ...
     'InvertHardcopy', 'off');
 p    = panel(f);
-p.pack('h', [num2cell(pw / fw), {barfrac}]);
+if long
+    p.pack('h', {1 - barfrac, barfrac});
+    p(1).pack('v', num2cell(ch / ph));
+else
+    p.pack('h', [num2cell(pw / fw), {barfrac}]);
+end
 p.units  = 'mm';
 p.margin = [0.3 0.3 17 * sc, toph * sc * 25.4 / get(0, 'ScreenPixelsPerInch')];
 p.de.margin = 0.6 * sc;
 [~, io] = sort(pscore);
 for k = 1:3
     oth = setdiff(1:3, k);
-    ax  = p(k).select();
+    if long, ax = p(1, k).select(); else, ax = p(k).select(); end
     scatter(ax, parr(io, oth(2)), parr(io, oth(1)), 2 * sc^2, pcol(io, :), 'filled'); hold(ax, 'on');
     plot(ax, carr(:, oth(2)), carr(:, oth(1)), 'o', 'Color', cyan, 'MarkerSize', 3 * sc, 'LineWidth', 0.6 * sc);
     set(ax, 'YDir', 'reverse', 'DataAspectRatio', [1 1 1], 'Color', 'k', 'XTick', [], 'YTick', [], ...
@@ -202,7 +219,8 @@ for k = 1:3
     text(ax, box(oth(2), 1) + 3, box(oth(1), 1) + 3, sprintf('all %s planes, projected', opt.ViewNames{k}), ...
         'Color', 'w', 'FontSize', 9 * sc, 'VerticalAlignment', 'top');
 end
-colourBar(p(4).select(), cmap, hmax, 'score of a point', sc);
+if long, axb = p(2).select(); else, axb = p(4).select(); end
+colourBar(axb, cmap, hmax, 'score of a point', sc);
 annotation(f, 'textbox', [0 1 - toph / (ph + toph) 1 toph / (ph + toph)], 'String', ...
     sprintf('%s: %d points; user landmarks in cyan', opt.Name, size(parr, 1)), ...
     'Color', 'w', 'EdgeColor', 'none', 'HorizontalAlignment', 'center', 'VerticalAlignment', 'middle', ...
@@ -214,8 +232,18 @@ end
 %==========================================================================
 function colourBar(ax, cmap, hmax, lab, sc)
 % a vertical strip of the colormap with its scale on the right
-image(ax, 'XData', [0 1], 'YData', [0 hmax], 'CData', reshape(cmap, [], 1, 3));
-set(ax, 'YDir', 'normal', 'XTick', [], 'YAxisLocation', 'right', 'XLim', [0 1], 'YLim', [0 hmax], ...
-    'XColor', 'w', 'YColor', 'w', 'Color', 'k', 'FontSize', 8 * sc, 'TickDir', 'out', 'Box', 'on');
-ylabel(ax, lab, 'Color', 'w');
+image(ax, 'XData', 0.5, 'YData', [0 hmax], 'CData', reshape(cmap, [], 1, 3));
+set(ax, 'YDir', 'normal', 'XLim', [0 3.2], 'YLim', [0 hmax], 'Visible', 'off', 'Clipping', 'off');
+% the scale is written as text: panel manages the fonts of axis labels, and
+% they come out at the wrong size on a figure drawn scaled down
+step = 10 ^ floor(log10(hmax)) * 2;
+if hmax / step > 6, step = step * 2.5; elseif hmax / step < 2.5, step = step / 2; end
+for t = 0:step:hmax
+    va = 'middle';
+    if t == 0, va = 'bottom'; end
+    text(ax, 1.15, t, sprintf('%g', t), 'Color', 'w', 'FontSize', 8 * sc, 'VerticalAlignment', va, ...
+        'Clipping', 'off');
+end
+text(ax, 2.6, hmax / 2, lab, 'Color', 'w', 'FontSize', 9 * sc, 'Rotation', 90, ...
+    'HorizontalAlignment', 'center', 'VerticalAlignment', 'middle', 'Clipping', 'off');
 end
