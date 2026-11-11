@@ -59,11 +59,18 @@ function model = lmTrainNetwork(datasetdir, outdir, varargin)
 %     channels   a sample imaged in several channels ('xqextra' in the
 %                dataset) is not always shown in the channel its landmarks
 %                were placed on: a fraction 'ExtraChannelFraction' of its
-%                slices are another channel alone (40% of those) or a blend
-%                of the registration channel with another one (60%, mixing
-%                weight 0.2-0.8). The network itself takes one channel; this
+%                slices are a blend: the registration channel with a weight
+%                of 0.3-0.9 and the other channels sharing the rest. The
+%                network itself takes one channel, the blended image; this
 %                makes it less dependent on the stain. Validation slices are
 %                the registration channel.
+%     appearance a fraction 'AppearanceFraction' of all slices is made to
+%                look like another stain of the same tissue, before the
+%                intensity augmentation above: fine texture damped or
+%                boosted against the coarse shading, a random monotone tone
+%                curve between background and the brightest tissue, and,
+%                for a fraction 'InvertFraction' of those, inverted contrast
+%                inside the tissue (the background stays dark).
 %
 %   Name-value options
 %     'PatchSize'     side of the square slices in voxels, divisible by 32
@@ -101,9 +108,11 @@ function model = lmTrainNetwork(datasetdir, outdir, varargin)
 %                     in the dataset (LMADDCLICKPLANES); atlas landmarks
 %                     carry their cardinal slice as an integer coordinate.
 %     'ExtraChannelFraction' fraction of the slices of a multi-channel
-%                     sample that show another channel or a blend, see
-%                     'channels' above (default 0.5; 0: registration channel
-%                     only)
+%                     sample that show a blend of channels, see 'channels'
+%                     above (default 0.5; 0: registration channel only)
+%     'AppearanceFraction' fraction of all slices given another stain-like
+%                     appearance, see 'appearance' above (default 0.5)
+%     'InvertFraction' fraction of those with inverted contrast (default 0.3)
 %     'MaxRotation'   degrees (default 25)
 %     'ZoomRange'     [min max] zoom (default [0.8 1.25])
 %     'WeakAmplitude' what one landmark of ANOTHER user adds to the target of
@@ -136,6 +145,8 @@ addParameter(ip, 'PosFraction', 0.6, @isscalar);
 addParameter(ip, 'KindWeights', [0.6 0.22 0.13 0.05 0.15], @(x) any(numel(x) == [4 5]));
 addParameter(ip, 'GuiPlaneFraction', 0.5, @(x) isscalar(x) && x >= 0 && x <= 1);
 addParameter(ip, 'ExtraChannelFraction', 0.5, @(x) isscalar(x) && x >= 0 && x <= 1);
+addParameter(ip, 'AppearanceFraction', 0.5, @(x) isscalar(x) && x >= 0 && x <= 1);
+addParameter(ip, 'InvertFraction', 0.3, @(x) isscalar(x) && x >= 0 && x <= 1);
 addParameter(ip, 'MaxRotation', 25, @isscalar);
 addParameter(ip, 'ZoomRange', [0.8 1.25], @(x) numel(x) == 2);
 addParameter(ip, 'WeakAmplitude', 0.1, @(x) isscalar(x) && x >= 0 && x <= 1);
@@ -247,6 +258,7 @@ for it = it0 + 1:opt.Iterations
             D.chanweight = drawChannels(rs, opt, numel(D.xextra));
             [x, t, w] = lmMakePatch(D, ctr, A, [P P], patchArgs(D, opt));
         end
+        x = augmentAppearance(x, rs, opt, single(D.tissueq) * single(3 / 65535));
         X(:, :, 1, b) = augmentIntensity(x, rs);
         T(:, :, 1, b) = t;
         W(:, :, 1, b) = w;
@@ -379,14 +391,51 @@ w = [];
 if nextra == 0 || rand(rs) >= opt.ExtraChannelFraction
     return
 end
-w = zeros(1, nextra + 1);
-c = 1 + randi(rs, nextra);
-if rand(rs) < 0.4
-    w(c) = 1;                               % another channel alone
-else
-    w(c) = 0.2 + 0.6 * rand(rs);            % a blend with the registration channel
-    w(1) = 1 - w(c);
+% the registration channel keeps 30-90% of the image; the rest is shared
+% among the other channels, mostly going to one of them
+e = rand(rs, 1, nextra).^3;
+a = 0.3 + 0.6 * rand(rs);
+w = [a, (1 - a) * e / sum(e)];
 end
+
+%--------------------------------------------------------------------------
+function x = augmentAppearance(x, rs, opt, tissue)
+% makes a slice look like another stain of the same tissue: what is bright
+% and what is dark, and how much fine texture there is, differ between
+% stains, while the anatomy (and so the landmarks) stays where it is.
+% TISSUE is the intensity above which a pixel counts as tissue.
+if rand(rs) >= opt.AppearanceFraction
+    return
+end
+x  = gather(x);
+v  = x(x > tissue);
+if numel(v) < 500
+    x = gpuArray(x);
+    return
+end
+v  = sort(v(1:ceil(numel(v) / 5000):end));
+hi = max(v(ceil(0.99 * numel(v))), tissue + eps('single'));
+% 1. fine texture against coarse shading: damped or boosted
+if rand(rs) < 0.5
+    k = -0.6 + 1.6 * rand(rs);
+    x = max(x + k * (x - imgaussfilt(x, 1.5 + 2.5 * rand(rs))), 0);
+end
+% 2. a random monotone tone curve between background and the brightest
+%    tissue: redistributes contrast among the intensity levels
+if rand(rs) < 0.7
+    knots = [0, cumsum(0.25 + rand(rs, 1, 4))];
+    knots = knots / knots(end);
+    u = min(x / hi, 1);
+    x = single(interp1(linspace(0, 1, 5), knots, double(u))) * hi + max(x - hi, 0);
+end
+% 3. inverted contrast inside the tissue (dark structures become bright);
+%    the background stays dark, so the outline remains an edge
+if rand(rs) < opt.InvertFraction
+    m  = imgaussfilt(single(x > tissue), 2);
+    lo = 0.15 + 0.25 * rand(rs);                 % floor of the tissue after inversion
+    x  = m .* (lo * hi + (1 - lo) * max(hi - x, 0)) + (1 - m) .* x;
+end
+x = gpuArray(x);
 end
 
 %--------------------------------------------------------------------------

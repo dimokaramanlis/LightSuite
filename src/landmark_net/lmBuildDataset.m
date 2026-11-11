@@ -79,6 +79,12 @@ function index = lmBuildDataset(dataroot, outdir, varargin)
 %                   (default {}).
 %     'ExtraBrains' passed to LMLISTSAMPLES: registration folders of further
 %                   light-sheet brains.
+%     'Exclude'     names of samples to leave out altogether, e.g. animals
+%                   whose landmarks were placed by someone else; a name
+%                   also matches as a prefix ('CGF' leaves out CGF027_Gria1
+%                   ...). Neither their images nor their landmarks are
+%                   used: they are not pooled on the atlas and not carried
+%                   into other samples.
 %     'SplitBy'     'animal' (default): whole samples are training, validation
 %                   or test, as named in 'Test' and 'Val'. 'click': every
 %                   sample is a training sample, and its landmarks are
@@ -116,6 +122,7 @@ addParameter(ip, 'Test', {'DK028', 'YX009', 'YX019', 'YX031', 'YX045', 'YX049', 
 addParameter(ip, 'Val',  {'DK026', 'YX012', 'YX027', 'YX056'}, @iscell);
 addParameter(ip, 'SliceRoot', '', @(x) ischar(x) || isstring(x) || iscell(x));
 addParameter(ip, 'ExtraBrains', {}, @iscell);
+addParameter(ip, 'Exclude', {}, @iscell);
 addParameter(ip, 'SplitBy', 'animal', @(x) any(strcmp(x, {'animal', 'click'})));
 addParameter(ip, 'ClickFractions', [0.8 0.1 0.1], @(x) numel(x) == 3 && abs(sum(x) - 1) < 1e-9);
 addParameter(ip, 'Seed', 1, @isscalar);
@@ -134,6 +141,14 @@ if ~exist(outdir, 'dir')
 end
 S  = lmListSamples(dataroot, 'WorkRoot', opt.WorkRoot, 'SliceRoot', opt.SliceRoot, ...
     'ExtraBrains', opt.ExtraBrains);
+if ~isempty(opt.Exclude)
+    out = false(1, numel(S));
+    for e = 1:numel(opt.Exclude)
+        out = out | startsWith({S.name}, opt.Exclude{e});
+    end
+    fprintf('Left out (''Exclude''): %s.\n', strjoin({S(out).name}, ', '));
+    S = S(~out);
+end
 byclick = strcmp(opt.SplitBy, 'click');
 ns = numel(S);
 assert(ns > 0, 'lmBuildDataset:noSamples', 'No samples found under %s.', dataroot);
