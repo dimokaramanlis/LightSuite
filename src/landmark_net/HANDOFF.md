@@ -299,9 +299,10 @@ for a 2D image. Training 0.67-0.8 s per iteration. Evaluation about 2 hours.
    the benefit; none exists yet.
 3. AM129: one section whose second channel correlates only 0.29 with the
    inspection volume; not looked into.
-4. The dataset build took 3.8 hours for 70 samples; the brain volumes
-   themselves took most of it this time (K: drive, 10 workers started
-   instead of the 4 requested). Not investigated.
+4. The dataset build took 3.8 hours for 70 samples (the previous one, with
+   7 sectioned brains and one channel, about 1 hour). Where the time went
+   was not measured; the log shows a pool of 10 workers although 4 were
+   requested.
 5. `evaluation_v2` and `evaluation_v3` (4 GB each) can be deleted once a
    default model is chosen.
 
