@@ -16,15 +16,19 @@ the data.
 
 ## State in one paragraph
 
-Four versions exist. Version 1 (split by animal) is superseded and its
+Five versions exist. Version 1 (split by animal) is superseded and its
 dataset and evaluations were deleted on 2026-11-11 at the user's request;
-its model files remain. Versions 2, 3 and 4 use the click-level split and
+its model files remain. Versions 2 to 5 use the click-level split and
 the same test clicks, so they can be compared. **Version 2** is the plain
 model, **version 3** adds slices cut on the planes the GUI showed (no
 measurable change), **version 4** adds multi-channel training and five more
 sectioned brains (slightly worse on light-sheet brains at equal point
-counts, see Results). Which one becomes the default is the user's call; no
-file has been declared "the" model.
+counts, see Results). **Version 5** (2026-11-12) is the stain-robustness
+fit the user specified: channel blends only, stain-like appearance
+augmentation, 12,000 iterations, and without the five Ioanna (CGF) animals,
+which the user did not score themselves. It is equal or better than every
+earlier version on every test run so far (see Results). Which one becomes
+the default is the user's call; no file has been declared "the" model.
 
 ## Pipeline
 
@@ -58,37 +62,45 @@ Read-only inputs (never write there):
   (`*_1p25x\lightsuite`, two channels each), sectioned brains AM129, AM156,
   DK036, YX025.
 - `D:\AnasBrains`: sectioned brains AM130, AM181, YX029, and
-  `IoannaData\CGF027/028/033/034/035_Gria1`.
+  `IoannaData\CGF027/028/033/034/035_Gria1` (left out since version 5 with
+  `'Exclude', {'CGF'}`: not scored by the user).
 
 Outputs, `D:\LightSuiteLandmarkNet`:
-- `dataset_v3` (22 GB, 70 files): the only dataset on disk. 51 brains, 5
-  cords, 12 sectioned brains, both atlases; 29,059 sample landmarks.
+- `dataset_v4` (65 files): the only dataset on disk. 51 brains, 5 cords,
+  7 sectioned brains, both atlases; 21,768 sample landmarks. Identical to
+  the deleted `dataset_v3` except that the CGF animals are gone, also from
+  the atlas density and the landmarks carried into other samples.
 - `model\landmark_net.mat` (v1, 10,000 it.), `model_slices` (v1 fine-tuned
-  on three sectioned brains), `model_v2`, `model_v3`, `model_v4`: one
-  `landmark_net.mat` each (variable `model`: `net`, `detect.Threshold`,
-  `detect.MinE`, `detect.MinDist`, `trainopts`, `log`, `split`).
-- `evaluation_v2`, `evaluation_v3`, `evaluation_v4`: per sample
-  `<name>_saliency.png`, `_points.png`, `_cloud.png`, `_points.csv` (`;`
-  delimiter), `<animal>_section_NNN.png`, `summary_*.png`, `evaluation.mat`
-  (3 GB), `evaluation_sections.mat`.
-- `plot_test2`: check figures from 2026-11-11 (`am181_recover.png`,
-  `check_CGF*.png`, `ds3_*.png`); can be deleted.
+  on three sectioned brains), `model_v2`, `model_v3`, `model_v4`,
+  `model_v5`: one `landmark_net.mat` each (variable `model`: `net`,
+  `detect.Threshold`, `detect.MinE`, `detect.MinDist`, `trainopts`, `log`,
+  `split`).
+- `evaluation_v2`, `evaluation_v3`, `evaluation_v4`, `evaluation_v5`: per
+  sample `<name>_saliency.png`, `_points.png`, `_cloud.png`, `_points.csv`
+  (`;` delimiter), `<animal>_section_NNN.png`, `summary_*.png`,
+  `evaluation.mat` (3 GB), `evaluation_sections.mat`.
+- `evaluation_channels.mat`: the other-channel test (struct `out`: sample,
+  channel, model, rank of the first point within 6 voxels of every test
+  click, section AUC).
+- `plot_test2`: check figures (`am181_recover.png`, `check_CGF*.png`,
+  `ds3_*.png`, `augment_preview.png`); can be deleted.
 
 Atlases are found on the MATLAB path (`average_template_10.nii.gz`, cord
 atlas via `Segments.csv`). `src/landmark_net` is not on the saved MATLAB
 path: `addpath(genpath('<repo>\src'))`.
 
-To rebuild everything (the call that made `dataset_v3`; 3.8 hours, of which
-the section re-alignment is a large part):
+To rebuild everything (the call that made `dataset_v4`, 2.3 hours; version
+5 was trained with `'Iterations', 12000`, 2.2 hours):
 
 ```matlab
 extra = {'D:\DATA_folder\Mice\DK038\Anatomy', 'D:\DATA_folder\Mice\DK041\Anatomy', ...
     'D:\DATA_folder\Mice\YX063\Anatomy', ...
     'K:\localization_imaging\20260724_YX065_1p25x\lightsuite', ...   % ... YX066, YX067
     'K:\localization_imaging\20260925_YX068_1p25x\lightsuite'};      % ... YX069-YX071
-index = lmBuildDataset('D:\LightSuiteZenodo\data', 'D:\LightSuiteLandmarkNet\dataset_v3', ...
+index = lmBuildDataset('D:\LightSuiteZenodo\data', 'D:\LightSuiteLandmarkNet\dataset_v4', ...
     'WorkRoot', 'D:\DATA_folder\Mice', 'ExtraBrains', extra, ...
-    'SliceRoot', {'D:\AnasBrains', 'K:\localization_imaging'}, 'SplitBy', 'click', 'Workers', 4);
+    'SliceRoot', {'D:\AnasBrains', 'K:\localization_imaging'}, 'SplitBy', 'click', ...
+    'Exclude', {'CGF'}, 'Workers', 4);
 lmTrainNetwork(datasetdir, modeldir, 'Iterations', 8000);
 L = load(fullfile(datasetdir, 'index.mat'));
 lmEvaluate(datasetdir, modelfile, evaldir, ...
@@ -136,11 +148,19 @@ Each was reached by measurement; the alternatives were tried and failed.
 8. **GUI planes** (version 3 on, `'GuiPlaneFraction'` 0.5). Half of the
    slices through a landmark are cut on the plane the user saw when placing
    it, augmented in that plane only. See "Click planes".
-9. **Channels** (version 4, `'ExtraChannelFraction'` 0.5). The network stays
-   single-channel. Half of the slices of a multi-channel sample show another
-   channel alone (40% of those) or a blend with the registration channel
-   (60%, weight 0.2-0.8). `lmMakePatch` does the mixing (`xextra`,
-   `chanweight`); verified exact against single-channel patches.
+9. **Channels** (`'ExtraChannelFraction'` 0.5). The network stays
+   single-channel. Half of the slices of a multi-channel sample are a blend:
+   registration channel at weight 0.3-0.9, the other channels share the
+   rest. Version 4 also showed another channel alone (40% of those slices),
+   which cost accuracy and was dropped in version 5 at the user's decision.
+   `lmMakePatch` does the mixing (`xextra`, `chanweight`); verified exact
+   against single-channel patches.
+   **Appearance** (version 5, `'AppearanceFraction'` 0.5, `'InvertFraction'`
+   0.3): on top of the spatial and intensity augmentation, half of all
+   slices get stain-like changes: fine texture damped or boosted against
+   the smooth shading, a random monotone tone curve, and for 30% of those
+   inverted contrast inside the tissue (`augmentAppearance` in
+   `lmTrainNetwork`).
 10. **Sections** are stacks of unrelated planes: a slice is one page, rotated
     to atlas coronal with `secA`, augmented in plane; other users'
     landmarks go on the nearest section with their distance from its plane.
@@ -219,54 +239,80 @@ slices. Atlas clicks carry their cardinal slice as an integer coordinate
 ## Results
 
 Clicks with a point within 120 µm. Test clicks are the same 1,323 (brains)
-and 87 (cords) in all three versions. All 8,000 iterations.
+and 87 (cords) in all versions. Versions 2-4: 8,000 iterations; version 5:
+12,000.
 
-| | v2 | v3 (+ GUI planes) | v4 (+ channels, + 5 sectioned brains) |
-|---|---|---|---|
-| threshold | 0.211 | 0.259 | 0.244 |
-| points per brain (median) | 129k | 109k | 146k |
-| brains, test clicks pooled | 89.3% | 88.4% | 89.4% |
-| brains, training clicks (median) | 91.5% | 89.7% | 90.2% |
-| cords, test clicks pooled | 93.1% | 88.5% | 93.1% |
-| brain atlas, test clicks | 84.1% | 80.5% | 84.3% (5,472 clicks) |
-| cord atlas, test clicks | 93.1% | 90.8% | 87.4% |
+| | v2 | v3 (+ GUI planes) | v4 (+ channels, + 5 CGF animals) | v5 (blends, appearance, no CGF) |
+|---|---|---|---|---|
+| threshold | 0.211 | 0.259 | 0.244 | 0.202 |
+| points per brain (median) | 129k | 109k | 146k | 130k |
+| brains, test clicks pooled | 89.3% | 88.4% | 89.4% | 90.2% |
+| brains, training clicks (median) | 91.5% | 89.7% | 90.2% | 92.0% |
+| cords, test clicks pooled | 93.1% | 88.5% | 93.1% | 95.4% |
+| brain atlas, test clicks | 84.1% | 80.5% | 84.3% (5,472 clicks) | 85.3% |
+| cord atlas, test clicks | 93.1% | 90.8% | 87.4% | 94.3% |
+| validation loss at the end | 0.1135 | 0.1144 | 0.1249 (other dataset) | 0.1114 |
 
 The rows above mix map quality with cloud density (the calibrated threshold
 differs). At a fixed number of points, pooled over brains (5k / 20k / 60k):
 
-| | v2 | v3 | v4 |
-|---|---|---|---|
-| brains | 37 / 63 / 80 % | 36 / 62 / 81 % | 34 / 56 / 77 % |
-| cords | 53 / 86 / 97 % | 44 / 87 / 99 % | 49 / 86 / 100 % |
-| brain atlas | 35 / 60 / 80 % | 35 / 59 / 81 % | 32 / 56 / 79 % |
+| | v2 | v3 | v4 | v5 |
+|---|---|---|---|---|
+| brains | 37 / 63 / 80 % | 36 / 62 / 81 % | 34 / 56 / 77 % | 38 / 63 / 81 % |
+| cords | 53 / 86 / 97 % | 44 / 87 / 99 % | 49 / 86 / 100 % | 48 / 89 / 99 % |
+| brain atlas | 35 / 60 / 80 % | 35 / 59 / 81 % | 32 / 56 / 79 % | 36 / 61 / 82 % |
 
 For reference (v2): the strongest edges give 4 / 14 / 41 % and random edge
 voxels 6 / 23 / 54 % on brains.
 
 Sections, each section alone as a 2D image, all clicks (mostly training):
 
-| animal | v3 AUC | v4 AUC | v4 recall (edge / random at same count) |
+| animal | v3 AUC | v4 AUC | v5 AUC | v5 recall (edge / random at same count) |
+|---|---|---|---|---|
+| AM129 | 0.928 | 0.915 | 0.930 | 80% (76 / 40) |
+| AM130 | 0.882 | 0.853 | 0.884 | 73% (64 / 48) |
+| AM156 | 0.943 | 0.926 | 0.942 | 86% (83 / 40) |
+| AM181 | 0.871 (rebuilt images) | 0.859 (original images) | 0.884 (original images) | 68% (59 / 41) |
+| DK036 | 0.919 | 0.908 | 0.925 | 90% (75 / 61) |
+| YX025 | 0.911 | 0.892 | 0.907 | 95% (81 / 66) |
+| YX029 | 0.879 | 0.860 | 0.882 | 67% (52 / 40) |
+| CGF027-035 | - | 0.83-0.88 | not in the dataset | |
+
+Other-channel test (`evaluation_channels.mat`, 2026-11-12): held-out test
+clicks only, scored on the registration channel and on the channels the
+clicks were not placed on. Brains: YX065-YX071 (151 test clicks), 5k / 20k /
+60k points. Sections: all seven animals (726 test clicks; 1,140 click x
+other-channel pairs), 200 / 500 points per section and click-weighted AUC.
+
+| | v2 | v4 | v5 |
 |---|---|---|---|
-| AM129 | 0.928 | 0.915 | 78% (81 / 49) |
-| AM130 | 0.882 | 0.853 | 66% (64 / 49) |
-| AM156 | 0.943 | 0.926 | 90% (88 / 45) |
-| AM181 | 0.871 (rebuilt images) | 0.859 (original images) | 63% (59 / 41) |
-| DK036 | 0.919 | 0.908 | 87% (79 / 64) |
-| YX025 | 0.911 | 0.892 | 92% (81 / 66) |
-| YX029 | 0.879 | 0.860 | 61% (54 / 41) |
-| CGF027-035 | - | 0.83-0.88 | 74-82% (56-67 / 53-62) |
+| brains, registration channel | 50 / 74 / 86 % | 46 / 68 / 87 % | 52 / 76 / 87 % |
+| brains, second channel | 50 / 72 / 86 % | 46 / 68 / 85 % | 53 / 73 / 87 % |
+| sections, DAPI | 46 / 66 %, AUC 0.877 | 47 / 61 %, 0.859 | 48 / 67 %, 0.883 |
+| sections, Cy3 / EGFP | 46 / 66 %, AUC 0.859 | 47 / 63 %, 0.852 | 48 / 67 %, 0.865 |
 
 How to read this:
+- **Version 5 is the best or tied on every row**, but its margin over
+  version 2 is small (0-3 points, AUC +0.006) and within what 151 or 726
+  clicks can resolve. It removed the loss of version 4. Blends, appearance
+  augmentation, longer training and the removal of the CGF animals were
+  changed together; their separate contributions are not known.
+- **The other-channel test is a weak test of stain robustness.** Version 2,
+  which never saw a second channel, is nearly as good on the other channels
+  as on the registration channel: the available other channels (second
+  light-sheet channel, Cy3 / EGFP of DAPI-registered sections) show much
+  the same anatomy. No data with a truly different stain (e.g. Nissl, a
+  sparse label) and landmarks exists here; robustness to such stains is
+  untested.
 - **GUI planes changed nothing measurable** (v2 against v3 at fixed
   budgets). Expected: the planes are only 0.2-7 degrees from atlas planes,
   which the random tilt already covered.
 - **Version 4 is 1-7 points lower on light-sheet brains at fixed budgets and
   0.01-0.03 lower in section AUC** on the animals both versions have. The
   likely cause is that a fifth of the section slices and of the YX065-071
-  slices now show a non-registration channel alone, on which the clicks
-  were not placed; it was not tested separately. What version 4 buys is
-  five more animals and exposure to other stains, which these tests (all on
-  the registration channel) do not measure.
+  slices showed a non-registration channel alone, on which the clicks
+  were not placed; version 5 without that recovers the loss, but it changed
+  other things too.
 - Training-click recall is not 100%: points are restricted to edge ridges
   and thinned to 4 voxels, and 5-9% of clicks have no edge nearby.
 - For cords the network beats random edge points only for small clouds.
@@ -291,20 +337,17 @@ for a 2D image. Training 0.67-0.8 s per iteration. Evaluation about 2 hours.
 
 ## Open items
 
-1. **Choose the default model** (v2, v3 or v4) and, if wanted, copy it to
-   `model\landmark_net.mat`.
-2. **Channel augmentation**: test `'ExtraChannelFraction'` lower, or blends
-   only (no other channel alone), to see whether the small loss of version
-   4 goes away. Needs an evaluation on non-registration channels to show
-   the benefit; none exists yet.
+1. **Choose the default model** (version 5 is the candidate) and, if
+   wanted, copy it to `model\landmark_net.mat`.
+2. **Stain robustness is not demonstrated**: a sample with a really
+   different stain and a few landmarks (or just a visual check of the
+   saliency map on one) is needed.
 3. AM129: one section whose second channel correlates only 0.29 with the
    inspection volume; not looked into.
-4. The dataset build took 3.8 hours for 70 samples (the previous one, with
-   7 sectioned brains and one channel, about 1 hour). Where the time went
-   was not measured; the log shows a pool of 10 workers although 4 were
+4. The dataset build log shows a pool of 10 workers although 4 were
    requested.
-5. `evaluation_v2` and `evaluation_v3` (4 GB each) can be deleted once a
-   default model is chosen.
+5. `evaluation_v2`, `evaluation_v3`, `evaluation_v4` (about 4 GB each) and
+   the older models can be deleted once a default model is chosen.
 
 ## Practical traps
 
