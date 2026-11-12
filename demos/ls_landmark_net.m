@@ -18,6 +18,9 @@ outroot  = 'D:\LightSuiteLandmarkNet';
 datasetdir = fullfile(outroot, 'dataset');
 modeldir   = fullfile(outroot, 'model');
 modelfile  = fullfile(modeldir, 'landmark_net.mat');
+% The current default model (version 5, trained 2026-11-12) is kept as
+% fullfile(modeldir, 'landmark_net_v5_20261112.mat'); point MODELFILE there
+% to detect landmarks without retraining (sections 1 and 2 can be skipped).
 %% 1. Dataset
 % Reads every registered sample, places the user landmarks in the volume
 % they were clicked on, snaps them onto the nearest edge, carries every

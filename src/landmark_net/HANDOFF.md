@@ -27,8 +27,11 @@ counts, see Results). **Version 5** (2026-11-12) is the stain-robustness
 fit the user specified: channel blends only, stain-like appearance
 augmentation, 12,000 iterations, and without the five Ioanna (CGF) animals,
 which the user did not score themselves. It is equal or better than every
-earlier version on every test run so far (see Results). Which one becomes
-the default is the user's call; no file has been declared "the" model.
+earlier version on every test run so far (see Results). **Version 5
+is the default model for now** (user's decision, 2026-11-12):
+`D:\LightSuiteLandmarkNet\model\landmark_net_v5_20261112.mat`. Models 1, 3
+and 4 and the evaluations of versions 2 to 4 were deleted; `model_v2` is
+kept as the baseline for comparisons.
 
 ## Pipeline
 
@@ -70,12 +73,11 @@ Outputs, `D:\LightSuiteLandmarkNet`:
   7 sectioned brains, both atlases; 21,768 sample landmarks. Identical to
   the deleted `dataset_v3` except that the CGF animals are gone, also from
   the atlas density and the landmarks carried into other samples.
-- `model\landmark_net.mat` (v1, 10,000 it.), `model_slices` (v1 fine-tuned
-  on three sectioned brains), `model_v2`, `model_v3`, `model_v4`,
-  `model_v5`: one `landmark_net.mat` each (variable `model`: `net`,
+- `model\landmark_net_v5_20261112.mat`: the default model (version 5).
+  `model_v2\landmark_net.mat`: the plain baseline. Variable `model`: `net`,
   `detect.Threshold`, `detect.MinE`, `detect.MinDist`, `trainopts`, `log`,
-  `split`).
-- `evaluation_v2`, `evaluation_v3`, `evaluation_v4`, `evaluation_v5`: per
+  `split`. New default models get the version and date in the file name.
+- `evaluation_v5`: per
   sample `<name>_saliency.png`, `_points.png`, `_cloud.png`, `_points.csv`
   (`;` delimiter), `<animal>_section_NNN.png`, `summary_*.png`,
   `evaluation.mat` (3 GB), `evaluation_sections.mat`.
@@ -337,8 +339,7 @@ for a 2D image. Training 0.67-0.8 s per iteration. Evaluation about 2 hours.
 
 ## Open items
 
-1. **Choose the default model** (version 5 is the candidate) and, if
-   wanted, copy it to `model\landmark_net.mat`.
+1. The default model is provisional ("for now").
 2. **Stain robustness is not demonstrated**: a sample with a really
    different stain and a few landmarks (or just a visual check of the
    saliency map on one) is needed.
@@ -346,9 +347,6 @@ for a 2D image. Training 0.67-0.8 s per iteration. Evaluation about 2 hours.
    inspection volume; not looked into.
 4. The dataset build log shows a pool of 10 workers although 4 were
    requested.
-5. `evaluation_v2`, `evaluation_v3`, `evaluation_v4` (about 4 GB each) and
-   the older models can be deleted once a default model is chosen.
-
 ## Practical traps
 
 - One GPU job at a time (RTX A4000 16 GB, 64 GB RAM). Training and
