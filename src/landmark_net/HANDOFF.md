@@ -324,6 +324,63 @@ How to read this:
 Timing: `lmDetectLandmarks` about 65 s per brain with a free GPU, under 1 s
 for a 2D image. Training 0.67-0.8 s per iteration. Evaluation about 2 hours.
 
+## Added 2026-11-12/13
+
+### Several channels in `lmDetectLandmarks`
+
+`lmDetectLandmarks({chan1, chan2, ...}, model)`: every channel predicted on
+its own, heatmaps fused per voxel (`'ChannelFusion'` `'max'` default, or
+`'mean'`), edges taken per voxel from the channel where they are strongest,
+`pts.chan` says which. Checked exact (one channel in a cell = as before,
+fused map = maximum). On held-out clicks it finds no more than the
+registration channel alone (sections 47/67 against 48/65 % at 200/500 points;
+brains YX065-071 54/74/85 against 53/74/87 % at 5k/20k/60k), but the clicks
+were placed on the registration channel, so this cannot show what another
+stain adds. Max fusion gives 15-50% more points at the default threshold.
+
+### Cutting angle and position of section series (`lmSliceCutting`)
+
+The user wants this to **replace the automated cutting angle of the slice
+module** (`alignSliceVolume` / `getSliceCuttingTransform`); it is not wired
+in yet. Read the help of `lmSliceCutting` for the method and the accuracy.
+`lmCoronalAtlasCloud` makes the atlas side (2D detection on every second
+coronal plane, 33 s, cache it).
+
+What was learned, in the order it was learned:
+- `pcregisterBCPD` always passes `-Db,5000,0.05`; on a few hundred points
+  that downsampling step takes 25 s. `lmSliceCutting` calls `bcpd.exe`
+  itself (`-Ta` or `-Tsr`, `-c1e-3 -n80 -N5`, no `-D`) in parallel command
+  files: 25-40 ms per fit. The wrapper was left alone (not landmark-net
+  code); `iterative_straightening` is affected by the same flag.
+- The scoring is unbiased: with the true in-plane transforms the scan finds
+  the true tilt exactly. All bias comes from the per-section fits imitating
+  a tilt. What reduced it: a similarity instead of an affine during the
+  search; one stretch shared by the series (real sections: DV/ML 1.10-1.22,
+  the same within an animal); carrying the fits from angle to neighbouring
+  angle instead of starting each from the untilted solution. What did not
+  help: repeating fit and scan until the angle settles (it settles short);
+  a shared stretch refitted at every angle (slower, not better).
+- Against the user's angles the dorsoventral tilt is off by 2.1, 1.1, 2.4,
+  2.6, 4.9, 9.2, 5.8 degrees (AM129, AM130, AM156, AM181, DK036, YX025,
+  YX029); the old automated alignment by 19.2, 3.1, 14.6, 11.9, 17.6, 6.1,
+  1.8. The user's own vectors scatter by 1-4 degrees between slices of a
+  brain. With the user's in-plane transforms the scan gives -11.0 for YX025
+  and -13.5 for YX029, so the evidence for the large tilts is in the data
+  but the blind fits do not reach it; YX025 has only 10 sections over 0.9 mm.
+- All seven brains are ordered anterior to posterior (`direction` +1).
+- `res.slicevector` is the angle in the convention of
+  `cutting_angle_data.saved_slice_vectors` (checked on seven files: the
+  stored vectors reproduce the landmark planes to 0.01 degrees).
+- Synthetic sections cut from light-sheet brains are a poor yardstick (the
+  truth comes from an affine through the landmarks with 150-220 um residual,
+  and light-sheet slices give 170-360 points against 500-700). Use sections
+  cut from the template (exact truth) and the real brains.
+
+Test scripts (not in the repository) are in `D:\LightSuiteLandmarkNet\scratch`:
+`synth_sections.m`, `score_cut.m`, `test_cut_atlas.m`, `test_cut_real.m`,
+`diag_bias.m`, `base_auto.m`, `chk_vec.m`; `atlas_cloud.mat` and
+`clouds_<animal>.mat` are caches.
+
 ## Known weaknesses
 
 - **Single sections** are much harder than volumes (AUC 0.83-0.93 against
