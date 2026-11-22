@@ -1,4 +1,4 @@
-function [im, info] = elastixReadImage(mhdpath, what)
+function [im, info] = elastixReadImage(mhdpath)
 %ELASTIXREADIMAGE Read a MetaImage (.mhd/.raw) written by elastix/transformix.
 %
 %   IM = ELASTIXREADIMAGE(MHDPATH) returns scalar images as [rows cols planes]
@@ -10,8 +10,6 @@ function [im, info] = elastixReadImage(mhdpath, what)
 %
 %   [IM, INFO] = ... also returns the header: Size ([x y z]), Spacing,
 %   Offset, NumberOfChannels, ElementType.
-%
-%   INFO = ELASTIXREADIMAGE(MHDPATH, 'header') reads the header only.
 %
 %   See also ELASTIXWRITEIMAGE, ELASTIXTRANSFORM.
 
@@ -61,11 +59,6 @@ endian = 'ieee-le';
 msb = [get('ElementByteOrderMSB'); get('BinaryDataByteOrderMSB')];
 if ~isempty(msb) && strcmpi(msb{1}, 'true')
     endian = 'ieee-be';
-end
-
-if nargin > 1 && strcmpi(what, 'header')
-    im = info;
-    return
 end
 
 datafile = char(get('ElementDataFile'));

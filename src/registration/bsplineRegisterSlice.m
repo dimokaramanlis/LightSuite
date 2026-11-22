@@ -44,17 +44,13 @@ params.SampleRegionSize                = kron([4.5 4 3 2.5], ones(1,2));
 %--------------------------------------------------------------------------
 makeNewDir(savepath);
 
-movpath  = fullfile(savepath, 'moving.txt');
-fixpath  = fullfile(savepath, 'fixed.txt');
-
-% -1 because offset is always zero. this way, the first pixel is at 0
-elastixWritePoints(movpath, (movingpts-1)*imscale)
-elastixWritePoints(fixpath, (fixedpts-1)*imscale)
 
 
+
+% points in physical units; the first pixel is at 0, hence the -1
 fprintf('Performing B-spline registration with elastix...\n'); tic;
 [regimg,tform_bspline] = elastixRegister(movingim, fixedim, savepath, params,...
-    'movingpoints', movpath,  'fixedpoints', fixpath,...
+    'movingpoints', (movingpts-1)*imscale, 'fixedpoints', (fixedpts-1)*imscale,...
     'movingscale', imscale*[1 1],  'fixedscale', imscale*[1 1]);
 fprintf('Done! Took %2.2f s.\n', toc)
 %==========================================================================

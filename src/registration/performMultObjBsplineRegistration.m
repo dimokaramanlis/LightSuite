@@ -58,17 +58,13 @@ end
 pathtemp = fullfile(savepath, 'elastix_temp');
 makeNewDir(pathtemp);
 
-movpath  = fullfile(pathtemp, 'moving.txt');
-fixpath  = fullfile(pathtemp, 'fixed.txt');
-
-% -1 because offset is always zero. this way, the first pixel is at 0
-elastixWritePoints(movpath, (movingpts-1).*volscale)
-elastixWritePoints(fixpath, (fixedpts-1).*volscale)
 
 
+
+% points in physical units; the first pixel is at 0, hence the -1
 fprintf('Performing B-spline registration with elastix...\n'); tic;
 [regimg,tform_bspline] = elastixRegister(movingvol, fixedvol, pathtemp, params,...
-    'movingpoints', movpath,  'fixedpoints', fixpath,...
+    'movingpoints', (movingpts-1).*volscale, 'fixedpoints', (fixedpts-1).*volscale,...
     'movingscale', volscale.*[1 1 1],  'fixedscale', volscale.*[1 1 1]);
 fprintf('Done! Took %2.2f s.\n', toc)
 

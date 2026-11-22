@@ -35,19 +35,19 @@ function report = setupLightSuite(varargin)
 %   LIGHTSUITEATLASFILE, UPDATELIGHTSUITE.
 
 p = inputParser;
-p.addParameter('components', 'default', @(x) ischar(x) || isstring(x) || iscellstr(x));
-p.addParameter('force', false, @(x) islogical(x) || isnumeric(x));
-p.addParameter('copylocal', true, @(x) islogical(x) || isnumeric(x));
-p.addParameter('check', true, @(x) islogical(x) || isnumeric(x));
+p.addParameter('components', 'default');
+p.addParameter('force', false);
+p.addParameter('copylocal', true);
+p.addParameter('check', true);
 p.parse(varargin{:});
 opts = p.Results;
 
 resources = lightsuiteResources();
 allnames  = [{'elastix'}, {resources.name}];
 wanted    = cellstr(opts.components);
-if isscalar(wanted) && strcmp(wanted{1}, 'default')
+if isequal(wanted, {'default'})
     wanted = [{'elastix'}, {resources([resources.default]).name}];
-elseif isscalar(wanted) && strcmp(wanted{1}, 'all')
+elseif isequal(wanted, {'all'})
     wanted = allnames;
 end
 unknown = setdiff(wanted, allnames);
@@ -57,60 +57,41 @@ if ~isempty(unknown)
 end
 
 home = lightsuiteHome();
-ensureFolder(home);
-bar = repmat('=', 1, 60);
+bar  = repmat('=', 1, 60);
 fprintf('\n%s\nSetting up LightSuite in %s\n%s\n', bar, home, bar);
+platforms = {'linux', 'mac', 'win'};
+platform  = platforms{1 + ismac + 2 * ispc};
 
 rows = cell(0, 3);   % component, file, status
-
-%--------------------------------------------------------------------------
-% elastix
 if ismember('elastix', wanted)
     rows(end+1, :) = {'elastix', 'elastix / transformix', installElastix(home, opts.force)};
 end
-
-%--------------------------------------------------------------------------
-% atlases and other files
-if ispc
-    platform = 'win';
-elseif ismac
-    platform = 'mac';
-else
-    platform = 'linux';
-end
-for ires = 1:numel(resources)
-    res = resources(ires);
-    if ~ismember(res.name, wanted)
-        continue
-    end
+for res = resources(ismember({resources.name}, wanted))
     fprintf('\n%s\n', res.title);
     if ~ismember(platform, res.platforms)
-        fprintf('  not available for this operating system, skipped.\n');
-        rows(end+1, :) = {res.name, '', 'not available for this operating system'}; %#ok<AGROW>
-        continue
+        status = {'not available for this operating system'};
+        files  = {''};
+    else
+        status = installFiles(res, fullfile(home, res.folder), opts);
+        files  = {res.files.name};
     end
-    folder = fullfile(home, res.folder);
-    ensureFolder(folder);
-    status = installFiles(res, folder, opts);
-    rows   = [rows; [repmat({res.name}, numel(status), 1), {res.files.name}', status(:)]]; %#ok<AGROW>
+    for ii = 1:numel(files)
+        fprintf('  %s: %s\n', files{ii}, status{ii});
+        rows(end+1, :) = {res.name, files{ii}, status{ii}}; %#ok<AGROW>
+    end
 end
 
 report = cell2table(rows, 'VariableNames', {'component', 'file', 'status'});
 failed = startsWith(report.status, 'FAILED');
 fprintf('\n%s\n', bar);
 if any(failed)
-    fprintf('%d item(s) could not be installed:\n', nnz(failed));
-    for ii = find(failed)'
-        fprintf('  %s %s: %s\n', report.component{ii}, report.file{ii}, report.status{ii});
-    end
-    fprintf('Run setupLightSuite again to retry; finished items are kept.\n');
+    fprintf('%d item(s) could not be installed (marked FAILED above).\n', nnz(failed));
+    fprintf('Run setupLightSuite again to retry; finished items are kept.\n%s\n', bar);
 else
-    fprintf('Everything is in place.\n');
-end
-fprintf('%s\n', bar);
-
-if opts.check && ~any(failed)
-    check_lightsuite_installation;
+    fprintf('Everything is in place.\n%s\n', bar);
+    if opts.check
+        check_lightsuite_installation;
+    end
 end
 if nargout == 0
     clear report
@@ -122,57 +103,42 @@ function status = installElastix(home, force)
 release = elastixRelease();
 target  = fullfile(home, 'elastix', release.version);
 fprintf('\nelastix %s\n', release.version);
-if isempty(release.url)
-    status = sprintf('FAILED: no elastix download for this computer (%s)', computer('arch'));
-    fprintf('  %s\n', status);
-    return
-end
-if ispc
-    exename = 'elastix.exe';
-else
-    exename = 'elastix';
-end
-if ~force && ~isempty(dir(fullfile(target, '**', exename)))
-    status = 'already installed';
-else
-    try
+status  = 'already installed';
+try
+    if isempty(release.url)
+        error('setupLightSuite:noElastix', 'no elastix download for this computer (%s)', computer('arch'));
+    end
+    if force || isempty(dir(fullfile(target, '**', 'elastix*')))
         archive = [tempname '.zip'];
-        cleanup = onCleanup(@() deleteIfThere(archive));
+        cleanup = onCleanup(@() delete(archive));
         fprintf('  downloading %s (%.0f MB)...\n', release.url, release.bytes / 1e6);
         download(release.url, archive, release.bytes);
-        if ~isempty(release.sha256) && ~strcmpi(sha256(archive), release.sha256)
+        % a program is going to be run: make sure it is the published one
+        md   = java.security.MessageDigest.getInstance('SHA-256');
+        fid  = fopen(archive, 'r');
+        md.update(fread(fid, Inf, '*uint8'));
+        fclose(fid);
+        hash = reshape(dec2hex(typecast(md.digest(), 'uint8'), 2)', 1, []);
+        if ~strcmpi(hash, release.sha256)
             error('setupLightSuite:checksum', 'the downloaded archive is corrupted (checksum mismatch)');
         end
         if isfolder(target)
             rmdir(target, 's');
         end
-        ensureFolder(target);
         unzip(archive, target);
         if ~ispc
-            % unzip does not always keep the executable flag
-            system(sprintf('chmod -R u+x "%s"', target));
+            system(sprintf('chmod -R u+x "%s"', target));   % unzip may drop the executable flag
         end
         if ismac
-            % downloaded programs are quarantined by macOS
             system(sprintf('xattr -dr com.apple.quarantine "%s" 2>/dev/null', target));
         end
         status = 'installed';
-    catch err
-        status = ['FAILED: ' err.message];
-        fprintf('  %s\n', status);
-        return
     end
-end
-% it has to run, not just exist
-elastixBinary('reset');
-try
-    [exe, info] = elastixBinary('elastix');
+    % it has to run, not just exist
+    elastixBinary('reset');
+    [~, info] = elastixBinary('elastix');
     elastixBinary('transformix');
-    if ~startsWith(exe, target)
-        fprintf(['  note: %s is used instead of the copy in %s (the environment ' ...
-                 'variable LIGHTSUITE_ELASTIX_DIR is set).\n'], exe, target);
-    end
-    fprintf('  %s: elastix %s in %s\n', status, info.version, fileparts(exe));
+    fprintf('  %s: elastix %s in %s\n', status, info.version, fileparts(info.exe));
 catch err
     status = ['FAILED: ' err.message];
     fprintf('  %s\n', status);
@@ -185,133 +151,59 @@ end
 
 %==========================================================================
 function status = installFiles(res, folder, opts)
-nfiles  = numel(res.files);
-status  = repmat({''}, 1, nfiles);
-present = false(1, nfiles);
-for ii = 1:nfiles
-    present(ii) = hasFile(fullfile(folder, res.files(ii).name), res.files(ii).bytes);
-end
-if opts.force
-    present(:) = false;
-end
-status(present) = {'already installed'};
-
-% files of older installations on the MATLAB path are copied
-if opts.copylocal
-    for ii = find(~present)
-        onpath = which(res.files(ii).name);
-        target = fullfile(folder, res.files(ii).name);
-        if ~isempty(onpath) && ~strcmpi(onpath, target) && hasFile(onpath, res.files(ii).bytes)
-            fprintf('  %s: copying from %s\n', res.files(ii).name, fileparts(onpath));
-            [ok, msg] = copyfile(onpath, target);
-            if ok
-                present(ii) = true;
-                status{ii}  = 'copied from the MATLAB path';
-            else
-                fprintf('    could not copy (%s), downloading instead\n', msg);
-            end
-        end
+% Status of every file of a component after copying / downloading what is missing.
+[~, ~]  = mkdir(folder);
+targets = fullfile(folder, {res.files.name});
+status  = repmat({'already installed'}, 1, numel(targets));
+archive = '';
+for ii = 1:numel(targets)
+    file = res.files(ii);
+    if ~opts.force && hasSize(targets{ii}, file.bytes)
+        continue
     end
-end
-
-if ~isempty(res.archive.url) && any(~present)
-    % one archive for all files
     try
-        archive = [tempname '.zip'];
-        staging = tempname;
-        cleanup = onCleanup(@() deleteIfThere(archive, staging));
-        fprintf('  downloading %s (%.0f MB)...\n', res.archive.url, res.archive.bytes / 1e6);
-        download(res.archive.url, archive, res.archive.bytes);
-        unzip(archive, staging);
-        source = fullfile(staging, res.archive.strip);
-        if ~isfolder(source)
-            error('setupLightSuite:archiveLayout', 'the archive does not contain the folder %s', res.archive.strip);
-        end
-        % only the files LightSuite reads are kept
-        for ii = find(~present)
-            if isfile(fullfile(source, res.files(ii).name))
-                copyfile(fullfile(source, res.files(ii).name), folder);
-            end
-            if hasFile(fullfile(folder, res.files(ii).name), res.files(ii).bytes)
-                status{ii} = 'installed';
-            else
-                status{ii} = 'FAILED: missing or incomplete in the downloaded archive';
-            end
-        end
-    catch err
-        status(~present) = {['FAILED: ' err.message]};
-    end
-else
-    for ii = find(~present)
-        file = res.files(ii);
-        try
-            fprintf('  %s: downloading (%.1f MB)...\n', file.name, file.bytes / 1e6);
-            download(file.url, fullfile(folder, file.name), file.bytes);
+        onpath = which(file.name);
+        if opts.copylocal && ~strcmpi(onpath, targets{ii}) && hasSize(onpath, file.bytes)
+            % file of an older installation on the MATLAB path
+            copyfile(onpath, targets{ii});
+            status{ii} = 'copied from the MATLAB path';
+        elseif isempty(res.archive.url)
+            fprintf('  downloading %s (%.1f MB)...\n', file.name, file.bytes / 1e6);
+            download(file.url, targets{ii}, file.bytes);
             status{ii} = 'installed';
-        catch err
-            status{ii} = ['FAILED: ' err.message];
+        else
+            if isempty(archive)   % one archive for all files, fetched once
+                archive = tempname;
+                cleanup = onCleanup(@() rmdir(archive, 's'));
+                fprintf('  downloading %s (%.0f MB)...\n', res.archive.url, res.archive.bytes / 1e6);
+                download(res.archive.url, [archive '.zip'], res.archive.bytes);
+                unzip([archive '.zip'], archive);
+                delete([archive '.zip']);
+            end
+            copyfile(fullfile(archive, res.archive.strip, file.name), targets{ii});
+            status{ii} = 'installed';
         end
-    end
-end
-for ii = 1:nfiles
-    if ~startsWith(status{ii}, 'copied')
-        fprintf('  %s: %s\n', res.files(ii).name, status{ii});
+        assert(hasSize(targets{ii}, file.bytes), 'setupLightSuite:size', 'unexpected file size');
+    catch err
+        status{ii} = ['FAILED: ' err.message];
     end
 end
 end
 
 %==========================================================================
 function download(url, target, expectedbytes)
-% Download to a temporary name first, so that an interrupted download never
+% Download under a temporary name, so that an interrupted download never
 % looks like a finished file.
 partial = [target '.part'];
-cleanup = onCleanup(@() deleteIfThere(partial));
 websave(partial, url, weboptions('Timeout', 120));
-info = dir(partial);
-if isempty(info) || (expectedbytes > 0 && info.bytes ~= expectedbytes)
-    error('setupLightSuite:incompleteDownload', ...
-        'incomplete download of %s (%d of %d bytes)', url, sum([info.bytes]), expectedbytes);
+if ~hasSize(partial, expectedbytes)
+    delete(partial);
+    error('setupLightSuite:incompleteDownload', 'incomplete download of %s', url);
 end
-[ok, msg] = movefile(partial, target, 'f');
-if ~ok
-    error('setupLightSuite:cannotWrite', 'cannot write %s: %s', target, msg);
-end
+movefile(partial, target, 'f');
 end
 
-function tf = hasFile(fpath, expectedbytes)
+function tf = hasSize(fpath, expectedbytes)
 info = dir(fpath);
-tf   = isscalar(info) && ~info.isdir && (expectedbytes == 0 || info.bytes == expectedbytes);
-end
-
-function ensureFolder(folder)
-if ~isfolder(folder)
-    [ok, msg] = mkdir(folder);
-    if ~ok
-        error('setupLightSuite:cannotCreateFolder', 'Cannot create %s: %s', folder, msg);
-    end
-end
-end
-
-function deleteIfThere(varargin)
-for ii = 1:nargin
-    if isfile(varargin{ii})
-        delete(varargin{ii});
-    elseif isfolder(varargin{ii})
-        rmdir(varargin{ii}, 's');
-    end
-end
-end
-
-function hash = sha256(fpath)
-md  = java.security.MessageDigest.getInstance('SHA-256');
-fid = fopen(fpath, 'r');
-closefile = onCleanup(@() fclose(fid));
-while true
-    chunk = fread(fid, 2^22, '*uint8');
-    if isempty(chunk)
-        break
-    end
-    md.update(chunk);
-end
-hash = lower(reshape(dec2hex(typecast(md.digest(), 'uint8'), 2)', 1, []));
+tf   = ~isempty(fpath) && isscalar(info) && info.bytes == expectedbytes;
 end

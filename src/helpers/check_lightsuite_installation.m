@@ -11,75 +11,68 @@ function ok = check_lightsuite_installation()
 %
 %   See also SETUPLIGHTSUITE, UPDATELIGHTSUITE.
 
-bar      = repmat('=', 1, 60);
-nmissing = 0;
+bar   = repmat('=', 1, 60);
+items = cell(0, 3);   % name, found?, where it is / how to fix it
 fprintf('\n%s\nLightSuite installation check\n%s\n', bar, bar);
 
-%--------------------------------------------------------------------------
 % 1. MATLAB
-if isMATLABReleaseOlderThan("R2022b")
-    nmissing = nmissing + report(false, 'MATLAB version', 'R2022b or newer is needed');
-else
-    report(true, 'MATLAB version', version('-release'));
-end
+items(end+1, :) = {'MATLAB R2022b or newer', ~isMATLABReleaseOlderThan("R2022b"), version('-release')};
 installed = ver;
-toolboxes = {'Computer Vision Toolbox', 'Image Processing Toolbox', 'Optimization Toolbox', ...
-             'Parallel Computing Toolbox', 'Statistics and Machine Learning Toolbox'};
-for ii = 1:numel(toolboxes)
-    has = any(strcmp(toolboxes{ii}, {installed.Name}));
-    nmissing = nmissing + report(has, toolboxes{ii}, 'install it with the MATLAB Add-On Explorer');
+for name = {'Computer Vision Toolbox', 'Image Processing Toolbox', 'Optimization Toolbox', ...
+            'Parallel Computing Toolbox', 'Statistics and Machine Learning Toolbox'}
+    has = any(strcmp(name{1}, {installed.Name}));
+    fix = {'install it with the MATLAB Add-On Explorer', 'installed'};
+    items(end+1, :) = {name{1}, has, fix{1 + has}}; %#ok<AGROW>
 end
 
-%--------------------------------------------------------------------------
-% 2. Bio-Formats (installed as MATLAB add-ons, see the installation page)
+% 2. Bio-Formats (installed by hand, see docs/installation.md)
 addons = {'Bioformats Image Toolbox', 'BioformatsImage.m'; 'Bio-Formats functions (bfmatlab)', 'bfopen.m'};
 for ii = 1:size(addons, 1)
-    found = which(addons{ii, 2});
+    found = fileparts(which(addons{ii, 2}));
     if isempty(found)
-        nmissing = nmissing + report(false, addons{ii, 1}, 'not on the MATLAB path, see docs/installation.md');
+        items(end+1, :) = {addons{ii, 1}, false, 'not on the MATLAB path, see docs/installation.md'}; %#ok<AGROW>
     else
-        report(true, addons{ii, 1}, fileparts(found));
+        items(end+1, :) = {addons{ii, 1}, true, found}; %#ok<AGROW>
     end
 end
 
-%--------------------------------------------------------------------------
 % 3. elastix
 release = elastixRelease();
 try
     warnstate = warning('off', 'elastixBinary:systemPath');
-    restore   = onCleanup(@() warning(warnstate));
-    [exe, info] = elastixBinary('elastix');
+    [~, info] = elastixBinary('elastix');
     elastixBinary('transformix');
-    clear restore
-    note = sprintf('%s in %s', info.version, fileparts(exe));
+    warning(warnstate);
+    note = sprintf('%s in %s', info.version, fileparts(info.exe));
     if ~strcmp(info.version, release.version)
         note = sprintf('%s (LightSuite is tested with %s: run setupLightSuite)', note, release.version);
     end
-    report(true, 'elastix / transformix', note);
+    items(end+1, :) = {'elastix / transformix', true, note};
 catch err
-    nmissing = nmissing + report(false, 'elastix / transformix', [err.message ' Run setupLightSuite.']);
+    warning(warnstate);
+    items(end+1, :) = {'elastix / transformix', false, [err.message ' Run setupLightSuite.']};
 end
 
-%--------------------------------------------------------------------------
-% 4. atlases and BCPD
-resources = lightsuiteResources();
-for ires = 1:numel(resources)
-    res = resources(ires);
-    if (strcmp(res.name, 'bcpd') && ~ispc)
+% 4. atlases and BCPD (BCPD is only distributed for Windows)
+for res = lightsuiteResources()
+    if strcmp(res.name, 'bcpd') && ~ispc
         continue
     end
     found = cellfun(@(f) lightsuiteAtlasFile(f, false), {res.files.name}, 'UniformOutput', false);
-    has   = ~cellfun(@isempty, found);
-    if all(has)
-        report(true, res.title, fileparts(found{1}));
+    if ~any(cellfun(@isempty, found))
+        items(end+1, :) = {res.title, true, fileparts(found{1})}; %#ok<AGROW>
     elseif res.default
-        nmissing = nmissing + report(false, res.title, ...
-            sprintf('run setupLightSuite(''components'', ''%s'')', res.name));
+        items(end+1, :) = {res.title, false, sprintf('run setupLightSuite(''components'', ''%s'')', res.name)}; %#ok<AGROW>
     else
-        fprintf('  [    ] %s: optional, setupLightSuite(''components'', ''%s'')\n', res.title, res.name);
+        fprintf('  [optional] %s: setupLightSuite(''components'', ''%s'')\n', res.title, res.name);
     end
 end
 
+labels = {'MISSING', ' ok '};
+for ii = 1:size(items, 1)
+    fprintf('  [%s] %s: %s\n', labels{1 + items{ii, 2}}, items{ii, 1}, items{ii, 3});
+end
+nmissing = nnz(~[items{:, 2}]);
 fprintf('%s\n', bar);
 if nmissing == 0
     fprintf('LightSuite is ready to use.\n');
@@ -89,18 +82,5 @@ end
 fprintf('%s\n\n', bar);
 if nargout > 0
     ok = nmissing == 0;
-end
-end
-
-%--------------------------------------------------------------------------
-function missing = report(has, name, note)
-missing = ~has;
-if has
-    if any(strcmp(note, {'install it with the MATLAB Add-On Explorer'}))
-        note = 'found';
-    end
-    fprintf('  [ ok ] %s: %s\n', name, note);
-else
-    fprintf('  [MISSING] %s: %s\n', name, note);
 end
 end
