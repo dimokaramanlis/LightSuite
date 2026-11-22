@@ -227,8 +227,11 @@ if ~isempty(res.archive.url) && any(~present)
         if ~isfolder(source)
             error('setupLightSuite:archiveLayout', 'the archive does not contain the folder %s', res.archive.strip);
         end
-        copyfile(fullfile(source, '*'), folder);
+        % only the files LightSuite reads are kept
         for ii = find(~present)
+            if isfile(fullfile(source, res.files(ii).name))
+                copyfile(fullfile(source, res.files(ii).name), folder);
+            end
             if hasFile(fullfile(folder, res.files(ii).name), res.files(ii).bytes)
                 status{ii} = 'installed';
             else
