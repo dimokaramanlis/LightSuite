@@ -353,9 +353,9 @@ end
 %--------------------------------------------------------------------------
 function atlasData = loadAtlasData()
     % Loads the annotation volume and parcellation CSV info
-    allen_atlas_path        = fileparts(which('annotation_10.nii.gz'));
+    allen_atlas_path        = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
     av                      = niftiread(fullfile(allen_atlas_path, 'annotation_10.nii.gz'));
-    allen_atlas_parcel_path = fileparts(which('parcellation_to_parcellation_term_membership.csv'));
+    allen_atlas_parcel_path = fileparts(lightsuiteAtlasFile('parcellation_to_parcellation_term_membership.csv'));
 
     parcelinfo       = readtable(fullfile(allen_atlas_parcel_path, 'parcellation_to_parcellation_term_membership.csv'));
 

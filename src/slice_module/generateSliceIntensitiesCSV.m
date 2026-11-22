@@ -41,7 +41,7 @@ ro = load(fullfile(sliceinfo.procpath, 'regopts.mat'));
 %--------------------------------------------------------------------------
 % Load atlas annotation at 10 µm and crop to AP range
 fprintf('Loading atlas annotation... '); tic;
-allen_atlas_path = fileparts(which('annotation_10.nii.gz'));
+allen_atlas_path = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
 av = niftiread(fullfile(allen_atlas_path, 'annotation_10.nii.gz'));
 av = av(ro.atlasaplims(1):ro.atlasaplims(2), :, :);
 
@@ -53,7 +53,7 @@ end
 fprintf('Done! Took %2.2f s\n', toc);
 %--------------------------------------------------------------------------
 % Load parcellation info (same as generateRegisteredBrainVolumes)
-allen_atlas_parcel_path = fileparts(which('parcellation_to_parcellation_term_membership.csv'));
+allen_atlas_parcel_path = fileparts(lightsuiteAtlasFile('parcellation_to_parcellation_term_membership.csv'));
 parcelinfo  = readtable(fullfile(allen_atlas_parcel_path, ...
     'parcellation_to_parcellation_term_membership.csv'));
 

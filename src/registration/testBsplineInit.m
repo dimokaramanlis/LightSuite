@@ -3,7 +3,6 @@ function [regimg,tform_bspline, tformpath, pathtemp] = testBsplineInit(movingvol
 %UNTITLED Summary of this function goes here
 %   Detailed explanation goes here
 %==========================================================================
-addElastixRepoPaths;
 params = struct();
 %==========================================================================
 % general parameters, probably won't touch
@@ -45,7 +44,7 @@ pathtemp = fullfile(savepath, 'elastix_temp');
 makeNewDir(pathtemp);
 
 fprintf('Performing B-spline registration with elastix...\n'); tic;
-[regimg,tform_bspline] = elastix(movingvol, fixedvol, pathtemp,'elastix_default.yml','paramstruct',params,...
+[regimg,tform_bspline] = elastixRegister(movingvol, fixedvol, pathtemp, params,...
     'movingscale', volscale*[1 1 1],  'fixedscale', volscale*[1 1 1], 't0', initialtransform);
 fprintf('Done! Took %2.2f s.\n', toc)
 

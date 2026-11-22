@@ -8,8 +8,7 @@ This module registers cleared spinal cord volumes to the Fiederling et al. (2021
 
 You will need:
 * A stitched TIFF volume of the spinal cord (any volumetric modality).
-* [Elastix](https://elastix.lumc.nl/) installed and on your system path.
-* The spinal cord atlas files (loaded via `loadSpinalCordAtlas()`).
+* A working LightSuite installation: `setupLightSuite` downloads [Elastix](https://elastix.lumc.nl/) and the spinal cord atlas files (loaded via `loadSpinalCordAtlas()`) — see [Installation](installation.md).
 
 ---
 

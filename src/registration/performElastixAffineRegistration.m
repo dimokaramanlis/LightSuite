@@ -6,7 +6,6 @@ function [regimg,tform_bspline, tformpath, pathtemp] = performElastixAffineRegis
 %   to fit at a single full scale when the inputs are already roughly aligned.
 %==========================================================================
 if nargin < 5 || isempty(paramoverrides), paramoverrides = struct(); end
-addElastixRepoPaths;
 params = struct();
 %==========================================================================
 % general parameters, probably won't touch
@@ -45,7 +44,7 @@ pathtemp = fullfile(savepath, 'elastix_temp');
 makeNewDir(pathtemp);
 
 fprintf('Performing affine registration with elastix...\n'); tic;
-[regimg,tform_bspline] = elastix(movingvol, fixedvol, pathtemp,'elastix_default.yml','paramstruct',params,...
+[regimg,tform_bspline] = elastixRegister(movingvol, fixedvol, pathtemp, params,...
     'movingscale', volscale*[1 1 1],  'fixedscale', volscale*[1 1 1]);
 fprintf('Done! Took %2.2f s.\n', toc)
 

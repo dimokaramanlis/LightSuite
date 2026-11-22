@@ -383,14 +383,14 @@ function fit_and_show_atlas(gui_fig)
     end
 
     % Load atlas resources once (shared across all fibers)
-    allen_atlas_path = fileparts(which('annotation_10.nii.gz'));
+    allen_atlas_path = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
     if isempty(allen_atlas_path)
         error('annotation_10.nii.gz not found on MATLAB path.');
     end
     fprintf('Loading annotation volume...\n');
     av = niftiread(fullfile(allen_atlas_path, 'annotation_10.nii.gz'));
 
-    parcel_path = fileparts(which('parcellation_to_parcellation_term_membership.csv'));
+    parcel_path = fileparts(lightsuiteAtlasFile('parcellation_to_parcellation_term_membership.csv'));
     parcelinfo  = readtable(fullfile(parcel_path, 'parcellation_to_parcellation_term_membership.csv'));
     substridx   = strcmp(parcelinfo.parcellation_term_set_name, 'substructure');
     [areaidx, ib] = unique(parcelinfo.parcellation_index(substridx));

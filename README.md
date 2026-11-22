@@ -25,9 +25,9 @@ A Python port is in development at [PyLightSuite](https://github.com/Wyss-Micros
 See the [installation guide](https://lightsuite.readthedocs.io/en/latest/installation/). In short:
 
 1. MATLAB R2022b+ with Computer Vision, Image Processing, Optimization, Parallel Computing, and Statistics and Machine Learning toolboxes.
-2. [Elastix 5.1.0](https://github.com/SuperElastix/elastix/releases/tag/5.1.0), added to your system `PATH`.
-3. [matlab_elastix](https://github.com/dimokaramanlis/matlab_elastix) and [yamlmatlab](https://github.com/raacampbell/yamlmatlab) on your MATLAB path.
-4. The Allen CCF (2020) and/or Fiederling et al. (2021) spinal cord atlas on your MATLAB path.
+2. The [Bioformats Image Toolbox](https://ch.mathworks.com/matlabcentral/fileexchange/129249-bioformats-image-toolbox) and [bfmatlab](https://downloads.openmicroscopy.org/bio-formats/5.5.0/artifacts/bfmatlab.zip) on your MATLAB path.
+3. Clone LightSuite, add it to your MATLAB path and run `setupLightSuite`. It downloads Elastix, the Allen CCF (2020) and Fiederling et al. (2021) spinal cord atlases and, on Windows, [bcpd](https://github.com/ohirose/bcpd) into `<user home>/.lightsuite` (about 0.8 GB). Nothing has to be added to the system `PATH`.
+4. On Linux/macOS, build bcpd from its repository (only a Windows binary is distributed). Run `check_lightsuite_installation` to verify the installation.
 
 ## Getting started
 

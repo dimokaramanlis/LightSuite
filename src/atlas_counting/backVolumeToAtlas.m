@@ -7,7 +7,7 @@ registeredvolume = atlasSpaceFromVolumeParams(inputvol, trstruct);
 % we reduce the signal to atlas areas
 fprintf('Calculating background fluoresence in atlas coords... '); tic;
 
-allen_atlas_path = fileparts(which('annotation_10.nii.gz'));
+allen_atlas_path = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
 av               = niftiread(fullfile(allen_atlas_path, 'annotation_10.nii.gz'));
 parcelinfo       = readtable(fullfile(allen_atlas_path, 'parcellation_to_parcellation_term_membership.csv'));
 areaidx          = unique(parcelinfo.parcellation_index);

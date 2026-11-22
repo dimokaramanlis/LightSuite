@@ -53,7 +53,7 @@ end
 
 function [tform_full, aligned_pts] = alignConsecutiveCordSlices(pcsamp, iax, batchsize)
     % ROBUST MIDDLE-OUT REGISTRATION WITH INTERPOLATION
-    bcpd = 'C:\Users\karamanl\Documents\GitHub\bcpd\win\bcpd.exe';
+    bcpd = bcpdBinary();
     
     Nslices = max(pcsamp(:, iax));
     other_dims = setdiff(1:3, iax);

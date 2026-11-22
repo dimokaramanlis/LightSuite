@@ -1,22 +1,13 @@
 function avreg = transformAnnotationVolume(transpath, av, avscale)
-%UNTITLED3 Summary of this function goes here
-%   Detailed explanation goes here
+%TRANSFORMANNOTATIONVOLUME Warp an annotation (label) image with an elastix transform.
+%
+%   AVREG = TRANSFORMANNOTATIONVOLUME(TRANSPATH, AV, AVSCALE) resamples the
+%   2D/3D label image AV (voxel size AVSCALE, origin 0) with the transform
+%   file TRANSPATH using nearest-neighbour interpolation, so that labels are
+%   not mixed. The result is double.
+%
+%   See also ELASTIXTRANSFORM.
 
-% we here assume origins are the same
-
-paramsfin = elastix_parameter_read(transpath);
-
-% adjust the file and rewrite it as a new temp file 
-paramsfin.ResultImagePixelType = 'double';
-paramsfin.FinalBSplineInterpolationOrder = 0;
-
-[savepath, fname, fext] = fileparts(transpath);
-
-new_temp_path = fullfile(savepath, sprintf('%s_temp_annotation%s', fname, fext));
-elastix_paramStruct2txt(new_temp_path, paramsfin);
-
-% call final transformix
-avreg  = transformix(av,new_temp_path, 'movingscale', avscale.*[1 1 1], 'verbose', false);
-
-delete(new_temp_path);
+changes = struct('ResultImagePixelType', 'double', 'FinalBSplineInterpolationOrder', 0);
+avreg   = elastixTransform(av, transpath, 'spacing', avscale.*[1 1 1], 'set', changes);
 end

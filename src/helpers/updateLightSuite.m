@@ -2,9 +2,10 @@ function report = updateLightSuite(varargin)
 %UPDATELIGHTSUITE Pull the latest changes for LightSuite and its git dependencies.
 %
 %   updateLightSuite() finds LightSuite and the dependency repositories on
-%   the MATLAB path (matlab_elastix, yamlmatlab, bcpd, Bioformats Image
-%   Toolbox), fetches each one, prints the incoming commits and
-%   fast-forwards it to its upstream branch.
+%   the MATLAB path (bcpd, Bioformats Image Toolbox, if they are git
+%   clones), fetches each one, prints the incoming commits and fast-forwards
+%   it to its upstream branch. elastix and the atlases are not git
+%   repositories: run setupLightSuite to install or update them.
 %
 %   updateLightSuite('checkonly', true) only fetches and lists the incoming
 %   commits, without changing any files.
@@ -48,10 +49,8 @@ restoreEnv = onCleanup(@() setenv('GIT_TERMINAL_PROMPT', oldprompt));
 
 %--------------------------------------------------------------------------
 % Repositories: name and a file that lives inside it
-reponames   = {'LightSuite', 'matlab_elastix', 'yamlmatlab', 'bcpd', ...
-               'Bioformats Image Toolbox'};
-markerfiles = {[mfilename('fullpath') '.m'], 'invertElastixTransformCP.m', ...
-               'yaml.ReadYaml', 'bcpd.exe', 'BioformatsImage.m'};
+reponames   = {'LightSuite', 'bcpd', 'Bioformats Image Toolbox'};
+markerfiles = {[mfilename('fullpath') '.m'], 'bcpd.exe', 'BioformatsImage.m'};
 
 report = struct('name', {}, 'path', {}, 'branch', {}, 'status', {}, 'commits', {});
 seenroots = {};

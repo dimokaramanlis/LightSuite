@@ -31,7 +31,7 @@ Support for other brain orientations is planned.
 
 ## Getting Started
 
-1. **Install** MATLAB dependencies and external tools (Elastix) — see [Installation](installation.md).
+1. **Install** the MATLAB dependencies and run `setupLightSuite` to download Elastix and the atlases — see [Installation](installation.md).
 2. **Skim** [How it works](how_it_works.md) for the registration and detection concepts every workflow builds on.
 3. **Configure** by editing the `opts` struct at the top of the relevant demo script (cell diameter, paths, channels).
 4. **Pick your workflow** from the table above.

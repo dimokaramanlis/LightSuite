@@ -11,7 +11,7 @@ regopts.allenres  = 10; % um
 pxthick           = sliceinfo.slicethickness/sliceinfo.px_register;
 %--------------------------------------------------------------------------
 fprintf('Loading and processing Allen Atlas template... '); tic;
-allen_atlas_path = fileparts(which('average_template_10.nii.gz'));
+allen_atlas_path = fileparts(lightsuiteAtlasFile('average_template_10.nii.gz'));
 tv               = niftiread(fullfile(allen_atlas_path,'average_template_10.nii.gz'));
 av               = niftiread(fullfile(allen_atlas_path,'annotation_10.nii.gz'));
 tvreg            = imresize3(tv, regopts.allenres/sliceinfo.px_register);

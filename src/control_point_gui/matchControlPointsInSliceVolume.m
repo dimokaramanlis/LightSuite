@@ -12,7 +12,7 @@ gui_data.save_path = opts.procpath;
 
 %--------------------------------------------------------------------------
 % Load atlas
-allen_atlas_path = fileparts(which('average_template_10.nii.gz'));
+allen_atlas_path = fileparts(lightsuiteAtlasFile('average_template_10.nii.gz'));
 if isempty(allen_atlas_path)
     error('No CCF atlas found (add CCF atlas to path)')
 end

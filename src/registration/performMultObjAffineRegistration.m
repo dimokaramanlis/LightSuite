@@ -5,7 +5,6 @@ function [regimg,tform_bspline, tformpath, pathtemp]  = performMultObjAffineRegi
 %   Detailed explanation goes here
 if nargin < 8 || isempty(paramoverrides), paramoverrides = struct(); end
 %==========================================================================
-addElastixRepoPaths;
 params = struct();
 %==========================================================================
 params.Registration                  = 'MultiMetricMultiResolutionRegistration';
@@ -49,12 +48,12 @@ movpath = fullfile(pathtemp, 'moving.txt');
 fixpath = fullfile(pathtemp, 'fixed.txt');
 
 
-writePointsFile(movpath, (movingpts-1)*volscale)
-writePointsFile(fixpath, (fixedpts-1)*volscale)
+elastixWritePoints(movpath, (movingpts-1)*volscale)
+elastixWritePoints(fixpath, (fixedpts-1)*volscale)
 
 
 fprintf('Performing affine registration with elastix...\n'); tic;
-[regimg,tform_bspline] = elastix(movingvol, fixedvol, pathtemp,'elastix_default.yml','paramstruct',params,...
+[regimg,tform_bspline] = elastixRegister(movingvol, fixedvol, pathtemp, params,...
     'movingpoints', movpath,  'fixedpoints', fixpath,...
     'movingscale', volscale*[1 1 1],  'fixedscale', volscale*[1 1 1]);
 fprintf('Done! Took %2.2f s.\n', toc)

@@ -89,7 +89,7 @@ end
 %==========================================================================
 % load atlas
 fprintf('Loading and warping Allen atlas... \n'); tic;
-allen_atlas_path = fileparts(which('average_template_10.nii.gz'));
+allen_atlas_path = fileparts(lightsuiteAtlasFile('average_template_10.nii.gz'));
 tv      = niftiread(fullfile(allen_atlas_path,'average_template_10.nii.gz'));
 av      = niftiread(fullfile(allen_atlas_path,'annotation_10.nii.gz'));
 
@@ -134,10 +134,8 @@ saveastiff(unpermuteBrainVolume(avreg, permvec), dpannotout, saveopts);
 %==========================================================================
 % here we obtain the inverse transform
 outdir     = fullfile(regopts.savepath, 'elastix_inverse_temp');
-invstats   = invertElastixTransformCP( pathbspl, outdir, 2);
 tformpath  = fullfile(regopts.savepath, 'bspline_samp_to_atlas_20um.txt');
-elastix_paramStruct2txt(tformpath, invstats.TransformParameters{1});
-rmdir(invstats.outputDir, 's'); % remove inversion directory
+elastixInvert(pathbspl, outdir, tformpath, 'iterfac', 2); % also removes outdir
 %==========================================================================
 % data saving
 params_pts_to_atlas = struct();

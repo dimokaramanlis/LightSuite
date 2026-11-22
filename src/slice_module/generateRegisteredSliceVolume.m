@@ -27,22 +27,19 @@ for islice = 1:Nslices
     % prepare inverse bspline
     revtformpath     = dir(fullfile(revsavepath, sprintf('%03d_slice_*', islice)));
     revtformpath     = fullfile(revtformpath.folder, revtformpath.name);
-    elparams         = elastix_parameter_read(revtformpath);
+    % resample on the atlas-resolution grid instead of the registration grid
+    elparams         = struct();
     elparams.Size    = flip(atlasspacefit.ImageSize * sliceinfo.px_register/sliceinfo.px_atlas);
     elparams.Spacing = ones(1, 2) * sliceinfo.px_atlas * 1e-3;
-
-    temppath = fullfile(sliceinfo.procpath, 'temp.txt');
-    elastix_paramStruct2txt(temppath, elparams);
     %----------------------------------------------------------------------
     % apply inverse bspline and inverse affine
     for ichan = 1:Nchannels
-        testim  = transformix(histim(:,:,ichan), temppath, 'movingscale',movscale, 'verbose', false);
+        testim  = elastixTransform(histim(:,:,ichan), revtformpath, 'spacing', movscale, 'set', elparams);
         testim  = uint16(abs(testim));
         testim  = imwarp(testim, rahist, slicetforms(islice).invert, 'OutputView',rahist);
         finvol(atlasinds(islice), :, :, ichan) = testim;
     end
     %----------------------------------------------------------------------
-    delete(temppath);
     %----------------------------------------------------------------------
 end
 %==========================================================================

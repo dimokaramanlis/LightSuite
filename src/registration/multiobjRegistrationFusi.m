@@ -99,10 +99,8 @@ end
 %==========================================================================
 % here we obtain the inverse transform
 outdir     = fullfile(opts.savepath, 'elastix_inverse_temp');
-invstats   = invertElastixTransformCP( pathbspl, outdir);
 tformpath  = fullfile(opts.savepath, 'bspline_samp_to_atlas_20um.txt');
-elastix_paramStruct2txt(tformpath, invstats.TransformParameters{1});
-rmdir(invstats.outputDir, 's'); % remove inversion directory
+elastixInvert(pathbspl, outdir, tformpath); % also removes outdir
 %==========================================================================
 % data saving
 params_pts_to_atlas = struct();

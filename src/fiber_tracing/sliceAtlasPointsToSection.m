@@ -69,12 +69,7 @@ function D = sectionDisplacement(trstruct, sliceinfo, savepath, k, sz2)
     revdir = fullfile(savepath, 'elastix_reverse');
     if ~exist(revdir, 'dir'); revdir = trstruct.tformbspline_samp20um_to_atlas_20um; end
     f  = dir(fullfile(revdir, sprintf('%03d_slice_*', k)));
-    el = elastix_parameter_read(fullfile(f(1).folder, f(1).name));
-    el.Size    = flip(sz2);
-    el.Spacing = ones(1, 2) * sliceinfo.px_atlas * 1e-3;
-    tmp = [tempname '.txt'];
-    evalc('elastix_paramStruct2txt(tmp, el)');       % silence its log line
-    cl  = onCleanup(@() delete(tmp));
-    F   = transformix([], tmp, 'verbose', false);       % [2 x Ncol x Nrow]
+    grid = struct('Size', flip(sz2), 'Spacing', ones(1, 2) * sliceinfo.px_atlas * 1e-3);
+    F    = elastixTransform([], fullfile(f(1).folder, f(1).name), 'set', grid); % [2 x Ncol x Nrow]
     D   = {squeeze(F(1, :, :)), squeeze(F(2, :, :))};
 end

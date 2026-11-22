@@ -11,7 +11,7 @@ fprintf('Done! Took %2.2f s\n', toc);
 %--------------------------------------------------------------------------
 fprintf('Loading and processing Allen Atlas template... '); tic;
 allenres = 10;
-allen_atlas_path = fileparts(which('average_template_10.nii.gz'));
+allen_atlas_path = fileparts(lightsuiteAtlasFile('average_template_10.nii.gz'));
 tv               = niftiread(fullfile(allen_atlas_path,'average_template_10.nii.gz'));
 tvreg            = imresize3(tv, allenres/sliceinfo.px_register);
 limskeep         = [55, size(tvreg, 1)-100]; % exclude cerebellum and olfactory

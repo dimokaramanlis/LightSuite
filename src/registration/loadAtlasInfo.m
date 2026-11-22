@@ -14,7 +14,7 @@ loadav = nargout > 1;
 
 switch atlasid
     case 'allen2020_10um'
-        allen2020path = fileparts(which('annotation_10.nii.gz'));
+        allen2020path = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
         if isempty(allen2020path)
             error('No CCF atlas found (add CCF atlas to path)')
         end
@@ -25,7 +25,7 @@ switch atlasid
             av  = niftiread(fullfile(allen2020path,"annotation_10.nii.gz"));
         end
     case 'allen2020fusi_50um'
-        allen2020path  = fileparts(which('annotation_10.nii.gz'));
+        allen2020path  = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
         fusiatlaspath  = 'D:\fusi_test\new_atlas';
         tv       = niftiread(fullfile(fusiatlaspath, 'vessel_atlas_template.nii.gz'));
         if loadav

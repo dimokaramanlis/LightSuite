@@ -10,7 +10,6 @@ function [regimg,tform_bspline] = bsplineRegisterSlice(movingim,fixedim,...
 if nargin < 7 || isempty(gridspacing)
     gridspacing = 0.96;
 end
-addElastixRepoPaths;
 params = struct();
 %==========================================================================
 % general parameters, probably won't touch
@@ -49,12 +48,12 @@ movpath  = fullfile(savepath, 'moving.txt');
 fixpath  = fullfile(savepath, 'fixed.txt');
 
 % -1 because offset is always zero. this way, the first pixel is at 0
-writePointsFile(movpath, (movingpts-1)*imscale)
-writePointsFile(fixpath, (fixedpts-1)*imscale)
+elastixWritePoints(movpath, (movingpts-1)*imscale)
+elastixWritePoints(fixpath, (fixedpts-1)*imscale)
 
 
 fprintf('Performing B-spline registration with elastix...\n'); tic;
-[regimg,tform_bspline] = elastix(movingim, fixedim, savepath,'elastix_default.yml','paramstruct',params,...
+[regimg,tform_bspline] = elastixRegister(movingim, fixedim, savepath, params,...
     'movingpoints', movpath,  'fixedpoints', fixpath,...
     'movingscale', imscale*[1 1],  'fixedscale', imscale*[1 1]);
 fprintf('Done! Took %2.2f s.\n', toc)

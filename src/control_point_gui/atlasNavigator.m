@@ -7,7 +7,7 @@ gui_data = struct;
 
 % --- Load Atlas Data ---
 % Ensure the Allen CCF atlas files are in your MATLAB path.
-allen_atlas_path = fileparts(which('average_template_10.nii.gz'));
+allen_atlas_path = fileparts(lightsuiteAtlasFile('average_template_10.nii.gz'));
 if isempty(allen_atlas_path)
     error('Allen CCF atlas not found. Please add the atlas to your MATLAB path.');
 end
