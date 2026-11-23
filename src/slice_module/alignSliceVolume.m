@@ -139,13 +139,13 @@ fprintf('Done! Took %2.2f s\n', toc);
 %==========================================================================
 tformslices(Nslices_now, 1) = rigidtform2d;
 transformtypes = {'rigid', 'affine'};
-transformsteps = [1 1 1];
+transformsteps = [1];
 errall = nan(numel(transformsteps), 1);
 for istep = 1:numel(transformsteps)
     currtranstype               = transformtypes{transformsteps(istep)};
     fprintf('Optimization step %d/%d: %s\n', istep, numel(transformsteps), currtranstype);
     [tformrigid, errall(istep)] = alignAtlasToSample(tv_cloud, pcsample, tformslices);
-    tformslices                 = refineSampleFromAtlas(tv_cloud, pcsample, tformrigid, currtranstype);
+    % tformslices                 = refineSampleFromAtlas(tv_cloud, pcsample, tformrigid, currtranstype);
     [rrx, rry, rrz]             = reportRotationAngles(tformrigid.R);
     fprintf('%s\n', repmat('=', [1 75]));
 end
