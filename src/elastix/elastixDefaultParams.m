@@ -1,64 +1,69 @@
-function params = elastixDefaultParams()
-%ELASTIXDEFAULTPARAMS Base registration parameters used by LightSuite.
+function params = elastixDefaultParams(ndim)
+%ELASTIXDEFAULTPARAMS Registration parameters shared by all of LightSuite.
 %
-%   PARAMS = ELASTIXDEFAULTPARAMS() returns the parameters every LightSuite
-%   registration starts from; ELASTIXREGISTER overrides them with the
-%   parameters of the specific registration.
-%
-%   These are the values of the elastix_default.yml of the matlab_elastix
-%   wrapper that LightSuite used before, so that registrations give the same
-%   result with the standalone interface.
+%   PARAMS = ELASTIXDEFAULTPARAMS(NDIM) returns the elastix parameters every
+%   LightSuite registration of NDIM-dimensional images (2 or 3) starts from:
+%   mutual information, optimised by adaptive stochastic gradient descent on
+%   5000 random samples per iteration, over four resolutions (8x to 1x).
+%   ELASTIXREGISTER overrides them with the parameters of the specific
+%   registration (transform, grid spacing, histogram bins, ...), so each
+%   registration function only states what is particular to it.
 %
 %   See also ELASTIXREGISTER.
 
 params = struct();
-params.FixedImageDimension                    = 2;
-params.MovingImageDimension                   = 2;
+% images and their pyramids
+params.FixedImageDimension                    = ndim;
+params.MovingImageDimension                   = ndim;
+params.FixedInternalImagePixelType            = 'float';
+params.MovingInternalImagePixelType           = 'float';
 params.UseDirectionCosines                    = true;
-params.Registration                           = 'MultiResolutionRegistration';
-params.Interpolator                           = 'BSplineInterpolator';
-params.ResampleInterpolator                   = 'FinalBSplineInterpolator';
-params.Resampler                              = 'DefaultResampler';
 params.FixedImagePyramid                      = 'FixedRecursiveImagePyramid';
 params.MovingImagePyramid                     = 'MovingRecursiveImagePyramid';
-params.Optimizer                              = 'StandardGradientDescent';
-params.ASGDParameterEstimationMethod          = 'DisplacementDistribution';
+params.NumberOfResolutions                    = 4;
+params.ImagePyramidSchedule                   = kron([8 4 2 1], ones(1, ndim));
+% transform
+params.Registration                           = 'MultiResolutionRegistration';
 params.Transform                              = 'BSplineTransform';
-params.Metric                                 = 'AdvancedMattesMutualInformation';
-params.UseFastAndLowMemoryVersion             = true;
-params.Metric0Weight                          = 1.0;
-params.Metric1Weight                          = 0.0;
-params.AutomaticScalesEstimation              = true;
-params.AutomaticParameterEstimation           = true;
+params.HowToCombineTransforms                 = 'Compose';
 params.AutomaticTransformInitialization       = false;
 params.AutomaticTransformInitializationMethod = 'CenterOfGravity';
-params.HowToCombineTransforms                 = 'Compose';
+params.AutomaticScalesEstimation              = true;
+% metric and its samples
+params.Metric                                 = 'AdvancedMattesMutualInformation';
+params.Metric0Weight                          = 1.0;
+params.Metric1Weight                          = 0.0;
 params.NumberOfHistogramBins                  = 32;
+params.UseFastAndLowMemoryVersion             = true;
 params.ErodeMask                              = true;
-params.NumberOfResolutions                    = 5;
-params.ImagePyramidSchedule                   = [8 8 4 4 2 2 1 1];
-params.MaximumNumberOfIterations              = 400;
-params.NumberOfSpatialSamples                 = 200;
+params.ImageSampler                           = 'RandomCoordinate';
+params.NumberOfSpatialSamples                 = 5000;
 params.NewSamplesEveryIteration               = true;
-params.ImageSampler                           = 'Random';
 params.UseRandomSampleRegion                  = true;
-params.UseAdaptiveStepSizes                   = true;
 params.CheckNumberOfSamples                   = true;
-params.BSplineInterpolationOrder              = 1;
+params.RandomSeed                             = 121212;
+% optimiser
+params.Optimizer                              = 'AdaptiveStochasticGradientDescent';
+params.MaximumNumberOfIterations              = [500 1000 1500 2000];
+params.AutomaticParameterEstimation           = true;
+params.ASGDParameterEstimationMethod          = 'DisplacementDistribution';
+params.UseAdaptiveStepSizes                   = true;
+params.SP_a                                   = 500.0;
+params.SP_alpha                               = 0.60;
+params.SP_A                                   = 50.0;
+% interpolation and result image
+params.Interpolator                           = 'BSplineInterpolator';
+params.BSplineInterpolationOrder              = 3;
+params.FixedImageBSplineInterpolationOrder    = 1;
+params.ResampleInterpolator                   = 'FinalBSplineInterpolator';
 params.FinalBSplineInterpolationOrder         = 3;
+params.Resampler                              = 'DefaultResampler';
 params.DefaultPixelValue                      = 0;
 params.WriteResultImage                       = true;
 params.ResultImagePixelType                   = 'short';
 params.ResultImageFormat                      = 'mhd';
-params.SP_a                                   = 500.0;
-params.SP_alpha                               = 0.60;
-params.SP_A                                   = 50.0;
+params.CompressResultImage                    = false;
 params.WriteTransformParametersEachIteration  = false;
 params.WriteTransformParametersEachResolution = false;
 params.ShowExactMetricValue                   = false;
-params.FixedImageBSplineInterpolationOrder    = 1;
-params.RandomSeed                             = 121212;
-params.FixedInternalImagePixelType            = 'float';
-params.MovingInternalImagePixelType           = 'float';
-params.CompressResultImage                    = false;
 end

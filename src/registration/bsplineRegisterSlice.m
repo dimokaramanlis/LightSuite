@@ -1,57 +1,33 @@
-function [regimg,tform_bspline] = bsplineRegisterSlice(movingim,fixedim,...
+function [regimg, tform_bspline] = bsplineRegisterSlice(movingim, fixedim, ...
     imscale, movingpts, fixedpts, cpwt, savepath, gridspacing)
-%UNTITLED Summary of this function goes here
-%   Detailed explanation goes here
+%BSPLINEREGISTERSLICE B-spline registration of a 2D section.
+%
+%   Registers MOVINGIM (the affinely fitted atlas plane) to FIXEDIM (the
+%   section) with elastix, using the image similarity and, with weight CPWT,
+%   the distance between the corresponding points MOVINGPTS and FIXEDPTS
+%   (N x 2, pixels). IMSCALE is the pixel size in mm. SAVEPATH is the elastix
+%   working folder; the transform file is TFORM_BSPLINE.TransformParametersFname{1}.
 %
 %   BSPLINEREGISTERSLICE(..., GRIDSPACING) sets the final B-spline control
 %   point spacing in mm (how much the slice is allowed to bend); smaller
 %   values allow more local deformation. Defaults to 0.96 when not given.
-%==========================================================================
-if nargin < 7 || isempty(gridspacing)
+%
+%   See also ELASTIXREGISTER, REGISTERSLICESTOATLAS.
+
+if nargin < 8 || isempty(gridspacing)
     gridspacing = 0.96;
 end
 params = struct();
-%==========================================================================
-% general parameters, probably won't touch
-params.Registration                  = 'MultiMetricMultiResolutionRegistration';
-params.Metric                        = {'AdvancedMattesMutualInformation',...
-    'CorrespondingPointsEuclideanDistanceMetric'};
-params.Transform                       = 'RecursiveBSplineTransform';%'RecursiveBSplineTransform';
-params.Optimizer                       = 'AdaptiveStochasticGradientDescent';
-params.ImageSampler                    = 'RandomCoordinate';
-params.AutomaticParameterEstimation    = true;
+params.Transform                       = 'RecursiveBSplineTransform';
 params.AutomaticScalesEstimation       = false;
-params.BSplineInterpolationOrder       = 3;
-params.FinalBSplineInterpolationOrder  = 3;
-params.FixedImageDimension             = 2;
-params.MovingImageDimension            = 2;
-params.FixedImagePyramid               = 'FixedRecursiveImagePyramid';
-params.MovingImagePyramid              = 'MovingRecursiveImagePyramid';
-params.UseRandomSampleRegion           = true;
-params.NewSamplesEveryIteration        = true;
-params.NumberOfResolutions             = 4;
-params.NumberOfHistogramBins           = 32;
 params.SP_A                            = 20;
-%--------------------------------------------------------------------------
-% these may affect more
-params.FinalGridSpacingInPhysicalUnits = gridspacing*ones(1,2);
 params.MaximumNumberOfIterations       = [600 800 1200 1600];
-params.NumberOfSpatialSamples          = 5000;
-params.Metric1Weight                   = cpwt; %cpwt;%[1  0.5 0.25 0.125] * cpwt; %
-params.Metric0Weight                   = 1.0;
-params.ImagePyramidSchedule            = kron([8 4 2 1],     ones(1,2));
-params.SampleRegionSize                = kron([4.5 4 3 2.5], ones(1,2));
-%--------------------------------------------------------------------------
-makeNewDir(savepath);
+params.FinalGridSpacingInPhysicalUnits = gridspacing * ones(1, 2);
+params.SampleRegionSize                = kron([4.5 4 3 2.5], ones(1, 2));
 
-
-
-
-% points in physical units; the first pixel is at 0, hence the -1
 fprintf('Performing B-spline registration with elastix...\n'); tic;
-[regimg,tform_bspline] = elastixRegister(movingim, fixedim, savepath, params,...
-    'movingpoints', (movingpts-1)*imscale, 'fixedpoints', (fixedpts-1)*imscale,...
-    'movingscale', imscale*[1 1],  'fixedscale', imscale*[1 1]);
+[regimg, tform_bspline] = elastixRegister(movingim, fixedim, savepath, params, ...
+    'movingpoints', movingpts, 'fixedpoints', fixedpts, 'pointweight', cpwt, ...
+    'movingscale', imscale * [1 1], 'fixedscale', imscale * [1 1]);
 fprintf('Done! Took %2.2f s.\n', toc)
-%==========================================================================
 end
