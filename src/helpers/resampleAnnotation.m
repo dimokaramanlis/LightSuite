@@ -42,7 +42,7 @@ function [annnew, lut, regions] = resampleAnnotation(annvol, parcelinfo, targetL
 %   Example
 %   -------
 %       parcelinfo = readtable('parcellation_to_parcellation_term_membership.csv');
-%       av         = readNPY('annotation_10.npy');          % your fine volume
+%       av         = niftiread(lightsuiteAtlasFile('annotation_10.nii.gz')); % your fine volume
 %       [avCoarse, ~, regions] = resampleAnnotation(av, parcelinfo, 'division');
 %
 %       % Build an RGB colormap indexed by the new labels (row 1 = background):

@@ -39,10 +39,10 @@ function [cf, pp] = plotProbeAtlasImages(probe_ccf)
     % Brain-grid wireframe
     %------------------------------------------------------------------
     mf = which('brainGridData.mat');
-    bgdata = load(mf);
     if isempty(mf)
-        error('plotProbeAtlasImages: brainGridData.npy not found on the MATLAB path.');
+        error('plotProbeAtlasImages: brainGridData.mat not found on the MATLAB path.');
     end
+    bgdata = load(mf);
     bgdata = reduceBrainGrid(bgdata.bgdata, 6);
 
     %------------------------------------------------------------------

@@ -10,8 +10,8 @@ transform_params = load(fullfile(savepath, 'transform_params.mat'));
 
 % we permute the volume to match atlas
 volume  = permute(volume, transform_params.how_to_perm);
-allen_atlas_path = fileparts(which('template_volume_10um.npy'));
-av     = readNPY(fullfile(allen_atlas_path,'annotation_volume_10um_by_index.npy'));
+% the annotation volume multiobjRegistration fitted the affine transform to
+av     = niftiread(lightsuiteAtlasFile('annotation_10.nii.gz'));
 Rmoving  = imref3d(size(av));
 Rfixed   = imref3d(size(volume));
 avaffine = imwarp(av, Rmoving, transform_params.tform_affine_samp20um_to_atlas_10um_px.invert,...
