@@ -15,20 +15,33 @@ indsout = parcelout.parcellation_index;
 
 cout       = nan(numel(aggnames), Nmice);
 sigout     = nan(numel(aggnames), Nmice);
+covout     = nan(numel(aggnames), Nmice);
 volout     = nan(numel(aggnames), 1);
 nameout    = cell(numel(aggnames), 3);
 for ii = 1:numel(aggnames)
     row  = find(agglist== ii);
     % counts are averaged in hemispheres
     countsignal = squeeze(mean(counts(row, :, :), 2, 'omitmissing'));
-    % countsignal = squeeze(max(counts(row, :, :), [], 2, 'omitmissing'));
-
     countsignal = reshape(countsignal, numel(row), Nmice);
-    cout(ii, :) = sum(countsignal, 1, 'omitmissing');
+
     % volumes are the whole volme
     volssel         = volumes(row);
     volout(ii, :)   = sum(volssel, 1, 'omitmissing')/2;
-    
+
+    % fraction of the area volume with valid counts in each sample. leaves
+    % without counts (nan) are not zeros: the count of the covered part is
+    % scaled to the whole area volume, so that counts./volumes is the density
+    % of the covered part, and areas without any coverage are nan
+    isvalid  = ~isnan(countsignal);
+    if sum(volssel, 'omitmissing') > 0
+        covcurr = sum(volssel.*isvalid, 1, 'omitmissing')/sum(volssel, 'omitmissing');
+    else
+        covcurr = mean(isvalid, 1);
+    end
+    covout(ii, :)        = covcurr;
+    cout(ii, :)          = sum(countsignal, 1, 'omitmissing')./covcurr;
+    cout(ii, covcurr==0) = nan;
+
     % signal is averaged based on volume area
     wtscurr      = volssel/sum(volssel);
     bkgsignal    = squeeze(mean(signals(row, :, :), 2, 'omitmissing'));
@@ -65,6 +78,7 @@ iclassrem = contains(lower(nameout(:,3)), 'nerves') |...
 ikeep   = ~iclassrem; % & ikeeptype;
 resout.counts   = cout(ikeep,  :);
 resout.volumes  = volout(ikeep, :);
+resout.coverage = covout(ikeep, :); % covered fraction of the volume, counts.*coverage are the raw counts
 resout.signal   = sigout(ikeep, :);
 resout.names    = nameout(ikeep, :);
 resout.indices  = indsout(ikeep, :);
@@ -72,52 +86,6 @@ resout.indices  = indsout(ikeep, :);
 colsall = [parcelout.red parcelout.green parcelout.blue]/255;
 resout.cols     = colsall(ikeep, :);
 %--------------------------------------------------------------------------
-% areaids   = sorg(toindex);
-% [unids, ~, ic] = unique(areaids);
-% Nareas         = numel(unids);
-% 
-% finalvolumes = accumarray(ic, volumesnew, [Nareas 1], @sum);
-% finalcounts  = nan(Nareas, 2, Nmice, 'single');
-% for imouse = 1:Nmice
-%     for ii = 1:2 
-%         finalcounts(:, ii, imouse) = accumarray(ic, countsnew(:, ii, imouse), [Nareas 1], @nansum);
-%     end
-% end
-% finalids = lower(st.name(findfirst(unids == st.id', 2)));
-% %--------------------------------------------------------------------------
-% 
-% ivis = contains(finalids,'primary motor')|...
-%     contains(finalids,'primary visual')|...
-%     contains(finalids,'prelimbic')|...
-%     contains(finalids,'infralimbic')|...
-%     contains(finalids,'primary auditory')|...
-%     contains(finalids,'secondary motor')|...
-%     contains(finalids,'cingulate');
-% 
-% 
-% tomerge  = find(~isnan(smat(:, depth + 1)));
-% lowdepth = find(isnan(smat(:, depth + 1)));
-% %--------------------------------------------------------------------------
-% % we first keep the lowdepth areas
-% countslowdepth  = counts(lowdepth(volumes(lowdepth) > 0), :, :);
-% volumeslowdepth = volumes(lowdepth(volumes(lowdepth) > 0));
-% 
-% 
-% %--------------------------------------------------------------------------
-% 
-% smat()
-% 
-% [newcheck,~,ic] = unique(smat(:,depth));
-% ikeep   = ~isnan(newcheck);
-% newvols = accumarray(ic, volumes, [], @sum);
-% newvols = newvols(ikeep);
-% 
-% locations = findIndicesLocation(newcheck(ikeep), st.id(1:Ngroups));
-% 
-% st.name(locations)
-% 
-% ismember(st.id(1:Ngroups), newcheck(ikeep))
-% 
 
 end
     
