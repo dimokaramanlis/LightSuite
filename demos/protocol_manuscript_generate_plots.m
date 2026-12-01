@@ -74,7 +74,7 @@ xpix      = size(newplot, 2);
 
 fw = 18;
 fh = 14;
-ccol = cbrewer('qual','Paired',14);
+ccol = brewerColors('Paired', 14);
 ccol = ccol([5 6], :);
 
 f = figure;

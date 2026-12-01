@@ -30,7 +30,7 @@ function [cf, pp] = plotGRINIntensityImages(all_results, intensity_results, chan
     Nchannels = numel(channames);
     Ndepths   = numel(intensity_results{1}.depths_um);
 
-    fiber_cmap = cbrewer('qual', 'Dark2', max(3, Nfibers));
+    fiber_cmap = brewerColors('Dark2', max(3, Nfibers));
 
     % Per-channel colormaps for intensity images
     chan_cmaps  = {'gray', 'hot', 'winter', 'copper', 'bone'};
