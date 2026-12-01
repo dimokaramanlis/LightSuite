@@ -116,5 +116,10 @@ end
 registered = [];
 if isfile(fullfile(outdir, 'result.0.mhd'))
     registered = elastixReadImage(fullfile(outdir, 'result.0.mhd'));
+elseif ~isfield(params, 'WriteResultImage') || isequal(params.WriteResultImage, true)
+    % seen when the computer ran out of memory while elastix resampled the image
+    warning('elastixRegister:noResultImage', ...
+        ['elastix computed the transform but wrote no result image (often a lack of memory). ' ...
+         'The registered image is returned empty. Log: %s'], fullfile(outdir, 'elastix.log'));
 end
 end
