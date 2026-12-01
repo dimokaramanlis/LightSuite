@@ -95,10 +95,13 @@ switch mode
         
         downfac_reg = opts.atlasres/opts.registres;
         permute_sample_to_atlas = getOr(opts, 'permute_sample_to_atlas', [1 3 2]);
-        % Load Atlas (Standard Allen CCF Logic)
-        disp('Loading Allen CCF atlas...');
-        [tv_raw, av_raw, pinfo] = loadAtlasInfo('allen2020_10um');
-        gui_data.area_lut = atlasNameLookup(pinfo);
+        % Load the atlas named in regopts (the Allen CCF if there is none)
+        atlas  = loadBrainAtlas(opts);
+        fprintf('Loaded atlas %s.\n', atlas.id);
+        tv_raw = atlas.tv;
+        av_raw = atlas.av;
+        gui_data.area_lut = atlasNameLookup(atlas.regions);
+        clear atlas
         gui_data.tv = imresize3(tv_raw, downfac_reg);
 
         % factv  = 255/single(max(tv_raw,[],"all"));

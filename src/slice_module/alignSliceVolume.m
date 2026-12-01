@@ -118,10 +118,13 @@ zvals    = allpts(:,1);
 pcsample = pointCloud([xvals, yvals, zvals]);
 %==========================================================================
 
-fprintf('Loading and processing Allen Atlas template... '); tic;
-allen_atlas_path = fileparts(lightsuiteAtlasFile('average_template_10.nii.gz'));
-tv        = niftiread(fullfile(allen_atlas_path, 'average_template_10.nii.gz'));
-av        = niftiread(fullfile(allen_atlas_path, 'annotation_10.nii.gz'));
+% the atlas named in the settings (atlasid; the Allen atlas if there is none)
+atlas     = loadBrainAtlas(sliceinfo);
+sliceinfo = checkSliceAtlasSettings(sliceinfo, atlas);
+fprintf('Loading and processing the atlas template (%s)... ', atlas.id); tic;
+tv        = atlas.tv;
+av        = atlas.av;
+atlas.tv  = []; atlas.av = [];
 tv        = tv(sliceinfo.atlasaplims(1):sliceinfo.atlasaplims(2), :, :);
 av        = av(sliceinfo.atlasaplims(1):sliceinfo.atlasaplims(2), :, :);
 tvreg     = imresize3(tv, sliceinfo.px_atlas/sliceinfo.px_register);
@@ -157,7 +160,8 @@ regopts.howtoperm    = [3 1 2];
 regopts.procpath     = sliceinfo.procpath;
 regopts.registres    = sliceinfo.px_register;
 regopts.processres   = sliceinfo.px_process;
-regopts.allenres     = 10; % um
+regopts.atlasid      = atlas.id;
+regopts.allenres     = atlas.res; % um, voxel size of the atlas (name kept for old files)
 regopts.errall       = errall;
 regopts.atlasaplims  = sliceinfo.atlasaplims;
 regopts.pxsizes      = [sliceinfo.slicethickness/sliceinfo.px_register 1 1];

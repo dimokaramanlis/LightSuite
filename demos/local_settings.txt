@@ -6,6 +6,7 @@ denoisedapi = false
 slicethickness = 80
 px_process = 1.25
 px_register = 20
+atlasid = 'allen2020_10um'
 px_atlas = 10
 atlasaplims = [180 1079]
 regchan = 'dapi'

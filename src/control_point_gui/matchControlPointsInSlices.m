@@ -6,9 +6,12 @@ gui_data = struct;
 opts.downfac_reg = opts.allenres/opts.registres;
 
 % Load atlas
-disp('Loading Allen CCF atlas...')
-[gui_data.tv, gui_data.av, pinfo] = loadAtlasInfo('allen2020_10um');
-gui_data.area_lut = atlasNameLookup(pinfo);
+atlas = loadBrainAtlas(opts);   % the atlas named in regopts (Allen if none)
+fprintf('Loaded atlas %s.\n', atlas.id)
+gui_data.tv = atlas.tv;
+gui_data.av = atlas.av;
+gui_data.area_lut = atlasNameLookup(atlas.regions);
+clear atlas
 factv            = 255/single(max(gui_data.tv,[],"all"));
 gui_data.tv      = uint8(single(gui_data.tv(opts.atlasaplims(1):opts.atlasaplims(2), :, :))*factv);
 gui_data.tv      = imresize3(gui_data.tv,opts.downfac_reg);

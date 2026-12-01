@@ -33,7 +33,7 @@ function [probe_ccf, cf] = plotNeuropixelsTracingResults(savepath)
     fprintf('plotNeuropixelsTracingResults: loaded %d probe(s) from %s\n', ...
         numel(probe_ccf), ccf_file);
 
-    cf = plotProbeAtlasImages(probe_ccf);
+    cf = plotProbeAtlasImages(probe_ccf, sampleAtlasId(savepath));
     if ~isempty(cf) && isgraphics(cf)
         cf.Name = sprintf('Neuropixels Probe Trajectories – %s', savepath);
     end

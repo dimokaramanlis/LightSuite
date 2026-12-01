@@ -35,11 +35,10 @@ downfac_reg = regopts.allenres/regopts.registres;
 nfac        = ceil(regopts.extentfactor * 7.5/regopts.pxsizes(1));
 
 
-allen_atlas_path = fileparts(lightsuiteAtlasFile('average_template_10.nii.gz'));
-tv      = niftiread(fullfile(allen_atlas_path,'average_template_10.nii.gz'));
-av      = niftiread(fullfile(allen_atlas_path,'annotation_10.nii.gz'));
-tv      = tv(regopts.atlasaplims(1):regopts.atlasaplims(2), :, :);
-av      = av(regopts.atlasaplims(1):regopts.atlasaplims(2), :, :);
+atlas   = loadBrainAtlas(regopts);
+tv      = atlas.tv(regopts.atlasaplims(1):regopts.atlasaplims(2), :, :);
+av      = atlas.av(regopts.atlasaplims(1):regopts.atlasaplims(2), :, :);
+atlas.tv = []; atlas.av = [];
 tvdown  = imresize3(tv, downfac_reg);
 avdown  = imresize3(av, downfac_reg, "Method", "nearest");
 
@@ -173,6 +172,7 @@ fprintf('DONE with all slices! Took %d min\n', ceil(toc(wholetic)/60));
 %=========================================================================
 % data saving
 
+regparams.atlasid          = atlas.id;
 regparams.atlasres         = regopts.allenres;
 regparams.how_to_perm      = regopts.howtoperm;
 regparams.atlasaplims      = regopts.atlasaplims;

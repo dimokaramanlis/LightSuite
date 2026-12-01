@@ -143,23 +143,15 @@ end
 fprintf('Calculating background fluoresence in atlas coords (per-area %s)...\n', ...
     func2str(areafun)); proctic = tic;
 
-allen_atlas_path        = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
-av                      = niftiread(fullfile(allen_atlas_path, 'annotation_10.nii.gz'));
-allen_atlas_parcel_path = fileparts(lightsuiteAtlasFile('parcellation_to_parcellation_term_membership.csv'));
-
-parcelinfo       = readtable(fullfile(allen_atlas_parcel_path, 'parcellation_to_parcellation_term_membership.csv'));
-substridx        = strcmp(parcelinfo.parcellation_term_set_name, 'substructure');
-[areaidx, ib]    = unique(parcelinfo.parcellation_index(substridx));
-namessub         = parcelinfo.parcellation_term_name(substridx);
-stridx           = strcmp(parcelinfo.parcellation_term_set_name, 'structure');
-[~, ibstr]       = unique(parcelinfo.parcellation_index(stridx));
-namesstruct      = parcelinfo.parcellation_term_name(stridx);
-dividx           = strcmp(parcelinfo.parcellation_term_set_name, 'division');
-[~, ibdiv]       = unique(parcelinfo.parcellation_index(dividx));
-namesdiv         = parcelinfo.parcellation_term_name(dividx);
+% annotation and region table of the atlas the sample was registered to
+atlas            = loadBrainAtlas(trstruct, 'annotation');
+av               = atlas.av;
+areaidx          = atlas.regions.index;
+atlasres         = getOr(trstruct, 'atlasres', atlas.res);
 
 Ngroups          = numel(areaidx);
-Nforaccum        = max(av, [], 'all') + 1;
+% (the region table may list values that do not occur in the volume)
+Nforaccum        = max(double(max(av, [], 'all')), max(areaidx)) + 1;
 Npxlr            = size(av,3)/2;
 
 allmedians = nan(Ngroups, 2, opts.Nchans, 'single');
@@ -179,7 +171,7 @@ for ichan = 1:opts.Nchans
 
         volareas  = accumarray(sideav+1, 1, [Nforaccum 1], @sum);
         volareas  = volareas(areaidx+1);
-        volumeoverareas(:, iside) = volareas * (opts.atlasres*1e-3)^3;
+        volumeoverareas(:, iside) = volareas * (atlasres*1e-3)^3;
 
         % get index 0 level for background
         backlevel                 = single(areafun(sidevals(~ikeep)));
@@ -201,7 +193,7 @@ for ichan = 1:opts.Nchans
             {'parcellation_index', ...
             'RightSideIntensity', 'LeftSideIntensity',...
              'RightSideVolume[mm3]', 'LeftSideVolume[mm3]'});
-        currtable = addvars(currtable, namessub(ib), namesstruct(ibstr),  namesdiv(ibdiv),...
+        currtable = addvars(currtable, atlas.regions.name, atlas.regions.structure, atlas.regions.division,...
             'NewVariableNames',{'name', 'structure', 'division'},'Before','parcellation_index');
         fsavename      = fullfile(registerpath, sprintf('chan%02d_intensities.csv', ichan));
         writetable(currtable, fsavename, 'Delimiter', ';')

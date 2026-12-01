@@ -383,22 +383,13 @@ function fit_and_show_atlas(gui_fig)
     end
 
     % Load atlas resources once (shared across all fibers)
-    allen_atlas_path = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
-    if isempty(allen_atlas_path)
-        error('annotation_10.nii.gz not found on MATLAB path.');
-    end
     fprintf('Loading annotation volume...\n');
-    av = niftiread(fullfile(allen_atlas_path, 'annotation_10.nii.gz'));
-
-    parcel_path = fileparts(lightsuiteAtlasFile('parcellation_to_parcellation_term_membership.csv'));
-    parcelinfo  = readtable(fullfile(parcel_path, 'parcellation_to_parcellation_term_membership.csv'));
-    substridx   = strcmp(parcelinfo.parcellation_term_set_name, 'substructure');
-    [areaidx, ib] = unique(parcelinfo.parcellation_index(substridx));
-    namessub    = parcelinfo.parcellation_term_acronym(substridx);
-    namessub    = namessub(ib);
-
-    colorsub      = [parcelinfo.red(substridx), parcelinfo.green(substridx), parcelinfo.blue(substridx)];
-    colorsub     = colorsub(ib, :);
+    atlas    = loadTracingAtlas(gui_data.trstruct);   % the atlas of the registration
+    av       = atlas.av;
+    areaidx  = atlas.areaidx;
+    namessub = atlas.acronyms;
+    colorsub = atlas.colors;
+    clear atlas
 
     % map, fit and save every fiber (shared with batch refits)
     all_results = fitGRINFibers(gui_data.savepath, gui_data.all_points, gui_data.diameter_um, ...

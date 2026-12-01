@@ -88,10 +88,11 @@ end
 
 %==========================================================================
 % load atlas
-fprintf('Loading and warping Allen atlas... \n'); tic;
-allen_atlas_path = fileparts(lightsuiteAtlasFile('average_template_10.nii.gz'));
-tv      = niftiread(fullfile(allen_atlas_path,'average_template_10.nii.gz'));
-av      = niftiread(fullfile(allen_atlas_path,'annotation_10.nii.gz'));
+atlas   = loadBrainAtlas(regopts);
+fprintf('Loading and warping the atlas (%s)... \n', atlas.id); tic;
+tv      = atlas.tv;
+av      = atlas.av;
+atlas.tv = []; atlas.av = [];
 
 Rmoving  = imref3d(size(tv));
 Rfixed   = imref3d(size(volume));
@@ -139,7 +140,9 @@ elastixInvert(pathbspl, outdir, tformpath, 'iterfac', 2); % also removes outdir
 %==========================================================================
 % data saving
 params_pts_to_atlas = struct();
-params_pts_to_atlas.atlasres         = regopts.atlasres;
+params_pts_to_atlas.atlasid          = atlas.id;
+params_pts_to_atlas.atlasres         = atlas.res;
+params_pts_to_atlas.registres        = opts.registres;
 params_pts_to_atlas.regvolsize       = regvolsize;
 params_pts_to_atlas.atlassize        = size(tv);
 params_pts_to_atlas.ori_pxsize       = regopts.pxsize;

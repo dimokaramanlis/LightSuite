@@ -22,26 +22,13 @@ writetocsv = logical(p.Results.writetocsv);
 registerpath = fullfile(procpath, 'volume_registered');
 makeNewDir(registerpath);
 %--------------------------------------------------------------------------
-% Load Allen Atlas annotation (full, uncropped — atlas coords from
-% slicePointsToAtlas already account for atlasaplims offset)
-fprintf('Loading Allen Atlas annotation...\n');
-allen_atlas_path = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
-av = niftiread(fullfile(allen_atlas_path, 'annotation_10.nii.gz'));
-%--------------------------------------------------------------------------
-% Load parcellation info (same pattern as transformPointsToAtlas)
-allen_atlas_parcel_path = fileparts(lightsuiteAtlasFile('parcellation_to_parcellation_term_membership.csv'));
-parcelinfo  = readtable(fullfile(allen_atlas_parcel_path, ...
-    'parcellation_to_parcellation_term_membership.csv'));
-
-substridx        = strcmp(parcelinfo.parcellation_term_set_name, 'substructure');
-[areaidx, ib]    = unique(parcelinfo.parcellation_index(substridx));
-namessub         = parcelinfo.parcellation_term_name(substridx);
-stridx           = strcmp(parcelinfo.parcellation_term_set_name, 'structure');
-[~, ibstr]       = unique(parcelinfo.parcellation_index(stridx));
-namesstruct      = parcelinfo.parcellation_term_name(stridx);
-dividx           = strcmp(parcelinfo.parcellation_term_set_name, 'division');
-[~, ibdiv]       = unique(parcelinfo.parcellation_index(dividx));
-namesdiv         = parcelinfo.parcellation_term_name(dividx);
+% Load the annotation of the atlas the slices were registered to (full,
+% uncropped — atlas coords from slicePointsToAtlas already account for the
+% atlasaplims offset) and its region table
+atlas   = loadBrainAtlas(sampleAtlasId(procpath), 'annotation');
+fprintf('Loaded the annotation of atlas %s.\n', atlas.id);
+av      = atlas.av;
+areaidx = atlas.regions.index;
 %--------------------------------------------------------------------------
 % Find atlas cell location files
 files = dir(fullfile(procpath, 'chan*_cell_locations_atlas.mat'));
@@ -65,7 +52,7 @@ for i = 1:numel(files)
     [cleanpts, ~] = sanitizeCellCoords(atlasptcoords, av);
 
     % Count cells per leaf region, both hemispheres
-    [areacounts, areavols, ~] = groupCellsIntoLeafRegions(cleanpts, av, areaidx);
+    [areacounts, areavols, ~] = groupCellsIntoLeafRegions(cleanpts, av, areaidx, atlas.res);
 
     % Extract channel number from filename (e.g., "chan02_cell_locations_atlas.mat")
     tokens = regexp(files(i).name, 'chan(\d+)', 'tokens');
@@ -84,7 +71,7 @@ for i = 1:numel(files)
         currtable = array2table([areaidx, areacounts, areavols], ...
             'VariableNames', ...
             {'parcellation_index','LeftSideCount','RightSideCount','TotalVolume[mm3]'});
-        currtable = addvars(currtable, namessub(ib), namesstruct(ibstr), namesdiv(ibdiv), ...
+        currtable = addvars(currtable, atlas.regions.name, atlas.regions.structure, atlas.regions.division, ...
             'NewVariableNames', {'name','structure','division'}, 'Before', 'parcellation_index');
         fsavename = fullfile(registerpath, sprintf('chan%02d_cellcounts.csv', ichan));
         writetable(currtable, fsavename, 'Delimiter', ';');

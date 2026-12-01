@@ -20,7 +20,6 @@ addParameter(p, 'writetocsv', false, @(x) islogical(x) || isscalar(x));
 parse(p, sliceinfo, varargin{:});
 writetocsv = logical(p.Results.writetocsv);
 
-atlasres_um = 10; % µm per voxel in the 10-µm Allen Atlas
 
 registerpath = fullfile(sliceinfo.procpath, 'volume_registered');
 if ~exist(registerpath, 'dir')
@@ -41,9 +40,10 @@ ro = load(fullfile(sliceinfo.procpath, 'regopts.mat'));
 %--------------------------------------------------------------------------
 % Load atlas annotation at 10 µm and crop to AP range
 fprintf('Loading atlas annotation... '); tic;
-allen_atlas_path = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
-av = niftiread(fullfile(allen_atlas_path, 'annotation_10.nii.gz'));
-av = av(ro.atlasaplims(1):ro.atlasaplims(2), :, :);
+atlas       = loadBrainAtlas(ro, 'annotation');   % the atlas the slices were registered to
+atlasres_um = atlas.res;                          % um per atlas voxel
+av          = atlas.av(ro.atlasaplims(1):ro.atlasaplims(2), :, :);
+atlas.av    = [];
 
 % Resize annotation to match registered volume's spatial dimensions [AP, DV, LR]
 regvol_spatsize = size(regvol, [1 2 4]);
@@ -52,23 +52,11 @@ if ~isequal(size(av), regvol_spatsize)
 end
 fprintf('Done! Took %2.2f s\n', toc);
 %--------------------------------------------------------------------------
-% Load parcellation info (same as generateRegisteredBrainVolumes)
-allen_atlas_parcel_path = fileparts(lightsuiteAtlasFile('parcellation_to_parcellation_term_membership.csv'));
-parcelinfo  = readtable(fullfile(allen_atlas_parcel_path, ...
-    'parcellation_to_parcellation_term_membership.csv'));
-
-substridx        = strcmp(parcelinfo.parcellation_term_set_name, 'substructure');
-[areaidx, ib]    = unique(parcelinfo.parcellation_index(substridx));
-namessub         = parcelinfo.parcellation_term_name(substridx);
-stridx           = strcmp(parcelinfo.parcellation_term_set_name, 'structure');
-[~, ibstr]       = unique(parcelinfo.parcellation_index(stridx));
-namesstruct      = parcelinfo.parcellation_term_name(stridx);
-dividx           = strcmp(parcelinfo.parcellation_term_set_name, 'division');
-[~, ibdiv]       = unique(parcelinfo.parcellation_index(dividx));
-namesdiv         = parcelinfo.parcellation_term_name(dividx);
+% Region table of the atlas (same as generateRegisteredBrainVolumes)
+areaidx   = atlas.regions.index;
 
 Ngroups   = numel(areaidx);
-Nforaccum = double(max(av, [], 'all')) + 1;
+Nforaccum = max(double(max(av, [], 'all')), max(areaidx)) + 1;   % the table may list absent regions
 Npxlr     = size(av, 3) / 2; % LR midline split (dim 3 = left-right axis)
 %--------------------------------------------------------------------------
 fprintf('Computing per-region intensities...\n'); proctic = tic;
@@ -111,7 +99,7 @@ for ichan = 1:Nchans
             'VariableNames', {'parcellation_index', ...
             'RightSideIntensity', 'LeftSideIntensity', ...
             'RightSideVolume[mm3]', 'LeftSideVolume[mm3]'});
-        currtable = addvars(currtable, namessub(ib), namesstruct(ibstr), namesdiv(ibdiv), ...
+        currtable = addvars(currtable, atlas.regions.name, atlas.regions.structure, atlas.regions.division, ...
             'NewVariableNames', {'name','structure','division'}, 'Before', 'parcellation_index');
         fsavename = fullfile(registerpath, sprintf('chan%02d_intensities.csv', ichan));
         writetable(currtable, fsavename, 'Delimiter', ';');

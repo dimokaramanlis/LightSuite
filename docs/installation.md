@@ -42,6 +42,8 @@ This creates the folder `.lightsuite` in your user home folder (`C:\Users\<you>\
 
 The downloads take about 0.8 GB of disk space. Nothing has to be added to the system `PATH` or to MATLAB's path. Files that are already there are kept, so you can run `setupLightSuite` again at any time, for example after an interrupted download.
 
+**Other atlases.** To register to an atlas of your own (another species, age or parcellation), add it with `addLightSuiteAtlas`: see [Using your own atlas](custom_atlas.md).
+
 **Optional: cortical flatmaps.** The files for projecting data onto the Allen cortical flatmap (0.6 GB more) are downloaded only on request:
 
 ```matlab
