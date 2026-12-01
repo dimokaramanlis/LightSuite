@@ -26,8 +26,9 @@ if ~isempty(cppath)
     histology_cpoints = cpdata.histology_control_points;
     atlas_cpoints     = cpdata.atlas_control_points;
 else
-    histology_cpoints = repmat({zeros(0,2)}, [Nslices 1]);
-    atlas_cpoints     = repmat({zeros(0,2)}, [Nslices 1]);
+    % empty lists with the columns of the saved ones ([AP DV ML])
+    histology_cpoints = repmat({zeros(0,3)}, [Nslices 1]);
+    atlas_cpoints     = repmat({zeros(0,3)}, [Nslices 1]);
 end
 %==========================================================================
 downfac_reg = regopts.allenres/regopts.registres;
