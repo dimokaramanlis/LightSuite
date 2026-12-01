@@ -1,45 +1,38 @@
-function atlas = loadTracingAtlas()
-% LOADTRACINGATLAS  Load the Allen CCF annotation volume and parcellation
-%   look-up used by the tracing tools (GRIN lens / Neuropixels probes).
+function atlas = loadTracingAtlas(source)
+% LOADTRACINGATLAS  Load the annotation volume and region look-up used by
+%   the tracing tools (GRIN lens / Neuropixels probes).
 %
-%   ATLAS = loadTracingAtlas()
+%   ATLAS = loadTracingAtlas(SOURCE)
 %
-%   Requires annotation_10.nii.gz and
-%   parcellation_to_parcellation_term_membership.csv to be on the MATLAB path
-%   (the standard LightSuite atlas resources).
+%   SOURCE names the atlas: an atlas id, or the transform_params / regopts
+%   struct of the sample (its field 'atlasid'). Without SOURCE, or for
+%   samples registered before atlases could be chosen, the Allen CCF is
+%   loaded. See LOADBRAINATLAS.
 %
 %   Output struct ATLAS
 %   -------------------
-%   .av        – 3-D annotation volume of parcellation indices, indexed as
+%   .id        – atlas id.
+%   .res       – voxel size in um.
+%   .isallen   – true for the Allen CCF (the brain outline drawn in the 3-D
+%                plots exists for that atlas only).
+%   .av        – 3-D annotation volume of region indices, indexed as
 %                av(AP, DV, ML).  Outside-brain voxels are 0.
-%   .areaidx   – column vector of unique substructure parcellation indices.
+%   .areaidx   – column vector of region indices.
 %   .acronyms  – cell array of region acronyms, aligned with .areaidx.
 %   .names     – cell array of full region names, aligned with .areaidx.
 %   .colors    – N×3 RGB (0–255) region colours, aligned with .areaidx.
 
-    allen_atlas_path = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
-    if isempty(allen_atlas_path)
-        error('loadTracingAtlas: annotation_10.nii.gz not found on the MATLAB path.');
+    if nargin < 1
+        source = '';
     end
-    atlas.av = niftiread(fullfile(allen_atlas_path, 'annotation_10.nii.gz'));
+    full = loadBrainAtlas(source, 'annotation');
 
-    parcel_path = fileparts(lightsuiteAtlasFile('parcellation_to_parcellation_term_membership.csv'));
-    if isempty(parcel_path)
-        error('loadTracingAtlas: parcellation_to_parcellation_term_membership.csv not found on the MATLAB path.');
-    end
-    parcelinfo = readtable(fullfile(parcel_path, ...
-        'parcellation_to_parcellation_term_membership.csv'));
-
-    % Restrict to the 'substructure' term set – the level stored in annotation_10
-    substridx     = strcmp(parcelinfo.parcellation_term_set_name, 'substructure');
-    [areaidx, ib] = unique(parcelinfo.parcellation_index(substridx));
-
-    acronyms = parcelinfo.parcellation_term_acronym(substridx);
-    names    = parcelinfo.parcellation_term_name(substridx);
-    colors   = [parcelinfo.red(substridx), parcelinfo.green(substridx), parcelinfo.blue(substridx)];
-
-    atlas.areaidx  = areaidx;
-    atlas.acronyms = acronyms(ib);
-    atlas.names    = names(ib);
-    atlas.colors   = colors(ib, :);
+    atlas.id       = full.id;
+    atlas.res      = full.res;
+    atlas.isallen  = full.isallen;
+    atlas.av       = full.av;
+    atlas.areaidx  = full.regions.index;
+    atlas.acronyms = full.regions.acronym;
+    atlas.names    = full.regions.name;
+    atlas.colors   = [full.regions.red, full.regions.green, full.regions.blue];
 end

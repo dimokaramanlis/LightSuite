@@ -27,11 +27,15 @@ if ~isempty(params.Volume)
 else
     backvol = readDownStack(opts.regvolpath);
 end
-downfac = opts.atlasres/opts.registres;
 %==========================================================================
-allen_atlas_path = fileparts(lightsuiteAtlasFile('average_template_10.nii.gz'));
-tv               = niftiread(fullfile(allen_atlas_path,'average_template_10.nii.gz'));
-tvreg            = imresize3(tv, downfac);
+% the atlas named in opts.atlasid (the Allen atlas if there is none); its
+% voxel size replaces whatever opts.atlasres said
+atlas         = loadBrainAtlas(opts);
+opts.atlasid  = atlas.id;
+opts.atlasres = atlas.res;
+downfac       = opts.atlasres/opts.registres;
+tv            = atlas.tv;
+tvreg         = imresize3(tv, downfac);
 %==========================================================================
 bofile = fullfile(opts.savepath, 'brain_orientation.txt');
 fprintf('Looking for brain orientation data in %s\n', bofile)
@@ -64,8 +68,7 @@ fprintf('Done! Took %2.1f s. Found %d points.\n', toc, ls_cloud.Count);
 %==========================================================================
 % load atlas and extract corresponding points
 fprintf('Loading atlas data and generating the atlas cloud... '); tic;
-av      = niftiread(fullfile(allen_atlas_path,'annotation_10.nii.gz'));
-avreg   = imresize3(av, downfac, 'Method','nearest');
+avreg   = imresize3(atlas.av, downfac, 'Method','nearest');
 
 % tv_cloud = extractVolumePoints(tvreg, 15);
 tvforpoints             = single(tvreg);

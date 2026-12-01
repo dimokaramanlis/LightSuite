@@ -12,9 +12,12 @@ atlasspacefit = transformparams.space_atlas_20um;
 revsavepath   = transformparams.tformbspline_samp20um_to_atlas_20um;
 slicetforms   = transformparams.tformaffine_tform_atlas_to_image;
 movscale      = ones(1, 2) * sliceinfo.px_process * 1e-3;
-atlassizepx   = atlasspacefit.ImageSize * sliceinfo.px_register/sliceinfo.px_atlas;
+% voxel size of the atlas: from the registration; sliceinfo for older ones
+pxatlas       = getOr(transformparams, 'atlasres', sliceinfo.px_atlas);
+upfac         = sliceinfo.px_register / pxatlas;   % registration -> atlas voxels (2 for Allen)
+atlassizepx   = round(atlasspacefit.ImageSize * upfac);
 atlasinds     = transformparams.sliceids_in_sample_space;
-rahist        = imref2d(atlassizepx, 0.5, 0.5);
+rahist        = imref2d(atlassizepx, 1/upfac, 1/upfac);   % atlas pixels in registration units (0.5 for Allen)
 Nysamp        = ceil(transformparams.space3d_sample_20um.ImageExtentInWorldY);
 
 finvol = nan([Nysamp, atlassizepx, Nchannels], 'single');
@@ -29,8 +32,8 @@ for islice = 1:Nslices
     revtformpath     = fullfile(revtformpath.folder, revtformpath.name);
     % resample on the atlas-resolution grid instead of the registration grid
     elparams         = struct();
-    elparams.Size    = flip(atlasspacefit.ImageSize * sliceinfo.px_register/sliceinfo.px_atlas);
-    elparams.Spacing = ones(1, 2) * sliceinfo.px_atlas * 1e-3;
+    elparams.Size    = flip(atlassizepx);
+    elparams.Spacing = ones(1, 2) * pxatlas * 1e-3;
     %----------------------------------------------------------------------
     % apply inverse bspline and inverse affine
     for ichan = 1:Nchannels
@@ -45,11 +48,11 @@ end
 %==========================================================================
 % smooth in between slices, transform and save
 
-fprintf('Rigidly placing sample back to Allen... '); 
+fprintf('Rigidly placing sample back to the atlas... '); 
 savetic = tic; msg     = [];
 Routori = transformparams.space3d_sample_20um;
 Ratlas  = transformparams.space3d_atlas_20um;
-Ratlas  = imref3d(Ratlas.ImageSize*2, Ratlas.XWorldLimits, Ratlas.YWorldLimits, Ratlas.ZWorldLimits);
+Ratlas  = imref3d(round(Ratlas.ImageSize*upfac), Ratlas.XWorldLimits, Ratlas.YWorldLimits, Ratlas.ZWorldLimits);
 tform3d = transformparams.tformrigid_allen_to_samp_20um.invert;
 regvol        = zeros([Ratlas.ImageSize([1 2]) Nchannels Ratlas.ImageSize(3)], 'uint16');
 for ichan = 1:Nchannels

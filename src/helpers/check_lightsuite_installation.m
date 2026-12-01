@@ -72,6 +72,12 @@ labels = {'MISSING', ' ok '};
 for ii = 1:size(items, 1)
     fprintf('  [%s] %s: %s\n', labels{1 + items{ii, 2}}, items{ii, 1}, items{ii, 3});
 end
+% atlases added by the user (addLightSuiteAtlas)
+useratlases = listLightSuiteAtlases();
+for ii = 2:numel(useratlases)
+    fprintf('  [ ok ] Your atlas "%s" (%s, %g um): %s\n', useratlases(ii).id, ...
+        useratlases(ii).title, useratlases(ii).res, useratlases(ii).folder);
+end
 nmissing = nnz(~[items{:, 2}]);
 fprintf('%s\n', bar);
 if nmissing == 0

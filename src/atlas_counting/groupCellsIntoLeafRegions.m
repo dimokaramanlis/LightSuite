@@ -1,9 +1,20 @@
-function [volumecounts, volumeareas, cellatlasids] = groupCellsIntoLeafRegions(cellcoords, annvol, groupinds)
-%UNTITLED Summary of this function goes here
-%   volumeareas is in mm3
+function [volumecounts, volumeareas, cellatlasids] = groupCellsIntoLeafRegions(cellcoords, annvol, groupinds, atlasres)
+%GROUPCELLSINTOLEAFREGIONS Count atlas-space points per region and hemisphere.
+%
+%   [COUNTS, VOLUMES, IDS] = GROUPCELLSINTOLEAFREGIONS(CELLCOORDS, ANNVOL,
+%   GROUPINDS, ATLASRES) counts the points CELLCOORDS ([x y z] voxels of the
+%   annotation volume ANNVOL) in the regions GROUPINDS (annotation values).
+%   COUNTS has one column per half of dimension 3 (first half, second half),
+%   VOLUMES is the region volume in mm3, for the voxel size ATLASRES in um
+%   (default 10, the Allen atlas).
 
-% we assume the annotation volume resolution is 10um per voxel
-
+if nargin < 4 || isempty(atlasres)
+    atlasres = 10;
+end
+voxelmm3 = 1e-6;                       % 10 um voxel, the exact historical value
+if atlasres ~= 10
+    voxelmm3 = (atlasres * 1e-3)^3;
+end
 Ngroups = max(annvol, [], 'all')+1;
 %--------------------------------------------------------------------------
 ileft          = cellcoords(:, 3) > size(annvol, 3)/2;
@@ -15,7 +26,7 @@ cellatlasids   = {[find(~ileft) uint64(cellatlasidsR)], [find(ileft) uint64(cell
 %--------------------------------------------------------------------------
 % calculate areas
 volumeareas = accumarray(reshape(annvol+1, numel(annvol), 1), 1, [Ngroups 1], @sum);
-volumeareas = volumeareas*1e-6; % in mm3
+volumeareas = volumeareas*voxelmm3; % in mm3
 %--------------------------------------------------------------------------
 % calculate counts
 volumecountsR = accumarray(cellatlasidsR+1, 1, [Ngroups 1], @sum);

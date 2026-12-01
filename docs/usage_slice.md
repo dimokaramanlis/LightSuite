@@ -35,8 +35,9 @@ Settings are read from `local_settings.txt` in the sample folder. If it is missi
 | `slicethickness` | `150` | Spacing between consecutive sections (µm) |
 | `px_process` | `5` | Processing resolution (µm/px) |
 | `px_register` | `20` | Registration resolution (µm/px) |
-| `px_atlas` | `10` | Atlas resolution (µm/px) |
-| `atlasaplims` | `[180 1079]` | AP range of the atlas used (10 µm voxels) |
+| `px_atlas` | `10` | Atlas resolution (µm/px); replaced by the voxel size of the atlas named in `atlasid` |
+| `atlasaplims` | `[180 1079]` | AP range of the atlas used (atlas voxels; the default is for the 10 µm Allen atlas) |
+| `atlasid` | `'allen2020_10um'` | Atlas to register to; see [Using your own atlas](custom_atlas.md) |
 | `regchan` | `'dapi'` | Channel used for registration (name substring) |
 | `denoisedapi` | `false` | Local-std filter on the DAPI channel |
 | `medianfiltreg` | `false` | Median filter on the registration volume |

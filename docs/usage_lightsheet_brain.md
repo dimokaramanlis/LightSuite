@@ -71,6 +71,7 @@ Open `ls_analyze_lightsheet_volume.m` and fill in the `opts` struct at the top o
 | Parameter | Description | Example |
 | :--- | :--- | :--- |
 | `opts.channelforregister` | Which channel to use for atlas registration (use an autofluorescence or structural channel) | `2` |
+| `opts.atlasid` | Atlas to register to. Leave it out for the Allen mouse brain atlas, or name an atlas you added: see [Using your own atlas](custom_atlas.md) | `'allen2020_10um'` |
 | `opts.bspline_spatial_scale` | B-spline deformation scale in mm. Smaller = finer local warping | `0.64` |
 | `opts.augmentpoints` | Automatically add detected landmarks to supplement manual control points | `false` |
 | `opts.weight_usr_pts` | How much weight to give your manual control points relative to image data | `0.2` |

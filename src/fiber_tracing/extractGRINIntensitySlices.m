@@ -112,7 +112,7 @@ function [intensity_results, channames] = extractGRINIntensitySlices(savepath, a
         normal    = all_results{ifiber}.normal_vox;
         depths_um = all_results{ifiber}.depths_um;
         rvec_arr  = all_results{ifiber}.rvec_arr;
-        depths_vox = depths_um / 10;
+        depths_vox = depths_um / getOr(all_results{ifiber}, 'atlasres', 10);
         Ndepths   = numel(depths_um);
 
         % Orthonormal basis for the cross-section plane

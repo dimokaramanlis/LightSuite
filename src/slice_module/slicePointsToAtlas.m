@@ -34,7 +34,8 @@ px = slicePixelSizes(trstruct, savepath);
 %--------------------------------------------------------------------------
 % the reference grids sliceAtlasPointsToSection / generateRegisteredSliceVolume use
 Ra0 = trstruct.space3d_atlas_20um;
-Ra  = imref3d(Ra0.ImageSize * 2, Ra0.XWorldLimits, Ra0.YWorldLimits, Ra0.ZWorldLimits);
+Ra  = imref3d(round(Ra0.ImageSize * px.register / px.atlas), ...   % x2 for the Allen atlas
+    Ra0.XWorldLimits, Ra0.YWorldLimits, Ra0.ZWorldLimits);
 Rs0 = trstruct.space3d_sample_20um;
 sz2 = Ra.ImageSize(2:3);                                   % in-plane [DV ML] at 10 um
 Rs  = imref3d([ceil(Rs0.ImageExtentInWorldY), sz2], ...
@@ -80,7 +81,8 @@ if ~isempty(savepath) && exist(f, 'file')
 end
 px.process  = firstField({si, trstruct}, {'px_process', 'processres'}, []);
 px.register = firstField({si, trstruct}, {'px_register', 'registres'}, 20);
-px.atlas    = firstField({si, trstruct}, {'px_atlas', 'atlasres'}, 10);
+% the registration knows its atlas; sliceinfo.mat can predate the choice
+px.atlas    = firstField({trstruct, si}, {'atlasres', 'px_atlas'}, 10);
 if isempty(px.process)
     error('slicePointsToAtlas:noPixelSize', ['Section pixel size unknown: pass the ' ...
         'registration folder (it holds sliceinfo.mat) as the third input.']);

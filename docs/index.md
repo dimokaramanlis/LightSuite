@@ -35,3 +35,5 @@ Support for other brain orientations is planned.
 2. **Skim** [How it works](how_it_works.md) for the registration and detection concepts every workflow builds on.
 3. **Configure** by editing the `opts` struct at the top of the relevant demo script (cell diameter, paths, channels).
 4. **Pick your workflow** from the table above.
+
+Brains are registered to the Allen mouse brain atlas by default. To use another atlas, see [Using your own atlas](custom_atlas.md).

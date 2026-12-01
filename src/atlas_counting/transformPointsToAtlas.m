@@ -190,9 +190,9 @@ if ~exist(registerpath, 'dir')
     mkdir(registerpath);
 end
 
-% Load Allen Atlas and Parcellation info once
-fprintf('Loading Allen Atlas and parcellation data...\n');
-atlasData = loadAtlasData();
+% Load the atlas the sample was registered to and its region table once
+atlasData = loadAtlasData(trstruct);
+fprintf('Loaded the annotation and region table of atlas %s.\n', atlasData.id);
 groupinds = atlasData.areaidx;
 
 %--------------------------------------------------------------------------
@@ -269,7 +269,7 @@ for i = 1:numel(datasets)
 
     % 4. Group into brain regions and calculate stats
     [areacounts, areavols, catids] = groupCellsIntoLeafRegions(...
-        cleanatlaspts, atlasData.av, groupinds);
+        cleanatlaspts, atlasData.av, groupinds, atlasData.res);
 
     % 5. Save locations in the volume_registered folder
     outname   = sprintf('%s_atlas.mat', ds.outbase);
@@ -351,33 +351,16 @@ end
 
 
 %--------------------------------------------------------------------------
-function atlasData = loadAtlasData()
-    % Loads the annotation volume and parcellation CSV info
-    allen_atlas_path        = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
-    av                      = niftiread(fullfile(allen_atlas_path, 'annotation_10.nii.gz'));
-    allen_atlas_parcel_path = fileparts(lightsuiteAtlasFile('parcellation_to_parcellation_term_membership.csv'));
-
-    parcelinfo       = readtable(fullfile(allen_atlas_parcel_path, 'parcellation_to_parcellation_term_membership.csv'));
-
-    substridx        = strcmp(parcelinfo.parcellation_term_set_name, 'substructure');
-    [areaidx, ib]    = unique(parcelinfo.parcellation_index(substridx));
-    namessub         = parcelinfo.parcellation_term_name(substridx);
-
-    stridx           = strcmp(parcelinfo.parcellation_term_set_name, 'structure');
-    [~, ibstr]       = unique(parcelinfo.parcellation_index(stridx));
-    namesstruct      = parcelinfo.parcellation_term_name(stridx);
-
-    dividx           = strcmp(parcelinfo.parcellation_term_set_name, 'division');
-    [~, ibdiv]       = unique(parcelinfo.parcellation_index(dividx));
-    namesdiv         = parcelinfo.parcellation_term_name(dividx);
-
-    % Pack into a clean struct
-    atlasData.av          = av;
-    atlasData.parcelinfo  = parcelinfo;
-    atlasData.areaidx     = areaidx;
-    atlasData.namessub    = namessub(ib);
-    atlasData.namesstruct = namesstruct(ibstr);
-    atlasData.namesdiv    = namesdiv(ibdiv);
+function atlasData = loadAtlasData(trstruct)
+    % Annotation volume and region table of the atlas named in the transform
+    atlas                 = loadBrainAtlas(trstruct, 'annotation');
+    atlasData.id          = atlas.id;
+    atlasData.res         = atlas.res;
+    atlasData.av          = atlas.av;
+    atlasData.areaidx     = atlas.regions.index;
+    atlasData.namessub    = atlas.regions.name;
+    atlasData.namesstruct = atlas.regions.structure;
+    atlasData.namesdiv    = atlas.regions.division;
 end
 
 function saveCellStats(registerpath, ichan, areacounts, areavols, atlasData, writetocsv)

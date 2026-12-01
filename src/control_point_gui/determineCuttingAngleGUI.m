@@ -14,19 +14,16 @@ opts.downfac_reg = opts.allenres/opts.registres;
 gui_data.save_path = opts.procpath;
 %--------------------------------------------------------------------------
 % Load atlas
-allen_atlas_path = fileparts(lightsuiteAtlasFile('average_template_10.nii.gz'));
-if isempty(allen_atlas_path)
-    error('No CCF atlas found (add CCF atlas to path)')
-end
-disp('Loading Allen CCF atlas...')
-gui_data.tv = niftiread(fullfile(allen_atlas_path,'average_template_10.nii.gz'));
+atlas       = loadBrainAtlas(opts);   % the atlas named in regopts (Allen if none)
+fprintf('Loaded atlas %s.\n', atlas.id)
+gui_data.tv = atlas.tv;
 factv       = 255/single(max(gui_data.tv,[],"all"));
 gui_data.tv = uint8(single(gui_data.tv(opts.atlasaplims(1):opts.atlasaplims(2), :, :))*factv);
 gui_data.tv = imresize3(gui_data.tv,opts.downfac_reg);
-gui_data.av = niftiread(fullfile(allen_atlas_path,'annotation_10.nii.gz'));
-gui_data.av = imresize3(gui_data.av(opts.atlasaplims(1):opts.atlasaplims(2), :, :),...
+gui_data.av = imresize3(atlas.av(opts.atlasaplims(1):opts.atlasaplims(2), :, :),...
     opts.downfac_reg, "Method","nearest");
 gui_data.Rmoving  = imref3d(size(gui_data.av));
+clear atlas
 disp('Done.')
 %--------------------------------------------------------------------------
 % Load user's 3D brain volume

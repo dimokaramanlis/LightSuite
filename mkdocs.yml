@@ -26,3 +26,4 @@ nav:
       - Slice module: usage_slice.md
       - Functional ultrasound (fUS): usage_fusi.md
       - Probe & implant tracing: usage_tracing.md
+  - Using your own atlas: custom_atlas.md

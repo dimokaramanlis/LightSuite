@@ -98,7 +98,11 @@ for ipath = 1:numel(locpaths)
         plotSpinalCordGrid(cordgrid, axcurr); hold on;
         scatter3(clocs(:,3)*res(3), clocs(:,1)*res(2), clocs(:,2)*res(1), 2, 'filled');
     else
-        plotBrainGrid([], axcurr); hold on;
+        % the brain outline exists for the Allen atlas only
+        if strcmp(sampleAtlasId(inputpath), 'allen2020_10um')
+            plotBrainGrid([], axcurr);
+        end
+        hold on;
         scatter3(clocs(:,2), clocs(:,3), clocs(:,1), 2, 'filled');
     end
     axis equal; axis tight;
