@@ -83,13 +83,19 @@ The stored atlas consists of `template.nii.gz`, `annotation.nii.gz`, `regions.cs
 
 ### Whole-brain volumes
 
-Set the atlas in the options, before `initializeRegistration`:
+Set the atlas in the options at the top of the demo script, with the other options and before preprocessing:
 
 ```matlab
 opts.atlasid = 'rat_myatlas_40um';
 ```
 
-That is the only change to the [whole-brain workflow](usage_lightsheet_brain.md). The name is saved with the registration (`regopts.mat`, `transform_params.mat`), so the control-point GUI, the registration, the registered volumes, the cell counts and the tracing tools all use this atlas for that sample. `opts.atlasres` is taken from the atlas; you do not have to set it.
+The options are saved during preprocessing and read back from disk by the later steps, so a line added afterwards has no effect. For a sample that is already preprocessed, name the atlas when you initialize the registration instead:
+
+```matlab
+opts = initializeRegistration(opts.savepath, 'atlasid', 'rat_myatlas_40um');
+```
+
+`initializeRegistration` prints the atlas it registers to; check that line. That is the only change to the [whole-brain workflow](usage_lightsheet_brain.md). The name is saved with the registration (`regopts.mat`, `transform_params.mat`), so the control-point GUI, the registration, the registered volumes, the cell counts and the tracing tools all use this atlas for that sample. `opts.atlasres` is taken from the atlas; you do not have to set it.
 
 Coordinates in atlas space (`chan_X_cell_locations_atlas.mat`, the registered volumes) are in voxels of **your** atlas. Region volumes in the tables are in mm³, computed with its voxel size.
 
@@ -102,7 +108,7 @@ atlasid = 'rat_myatlas_40um'
 atlasaplims = [50 400]
 ```
 
-`atlasaplims` is the range of atlas planes along the anteroposterior axis that your sections can come from, in voxels of your atlas. The default, `[180 1079]`, is meant for the 10 µm Allen atlas; LightSuite stops with a message if the range does not fit your atlas. `px_atlas` is replaced by the voxel size of the atlas.
+Re-run the workflow from the alignment step (`alignSliceVolume`) after changing them. `atlasaplims` is the range of atlas planes along the anteroposterior axis that your sections can come from, in voxels of your atlas. The default, `[180 1079]`, is meant for the 10 µm Allen atlas; LightSuite stops with a message if the range does not fit your atlas. `px_atlas` is replaced by the voxel size of the atlas.
 
 ### Functional ultrasound
 

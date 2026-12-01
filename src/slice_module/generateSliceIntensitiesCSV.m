@@ -56,7 +56,7 @@ fprintf('Done! Took %2.2f s\n', toc);
 areaidx   = atlas.regions.index;
 
 Ngroups   = numel(areaidx);
-Nforaccum = double(max(av, [], 'all')) + 1;
+Nforaccum = max(double(max(av, [], 'all')), max(areaidx)) + 1;   % the table may list absent regions
 Npxlr     = size(av, 3) / 2; % LR midline split (dim 3 = left-right axis)
 %--------------------------------------------------------------------------
 fprintf('Computing per-region intensities...\n'); proctic = tic;

@@ -15,7 +15,8 @@ voxelmm3 = 1e-6;                       % 10 um voxel, the exact historical value
 if atlasres ~= 10
     voxelmm3 = (atlasres * 1e-3)^3;
 end
-Ngroups = max(annvol, [], 'all')+1;
+% the region table may list values that do not occur in the volume
+Ngroups = max(double(max(annvol, [], 'all')), max(double(groupinds(:)))) + 1;
 %--------------------------------------------------------------------------
 ileft          = cellcoords(:, 3) > size(annvol, 3)/2;
 linearIndicesL = sub2ind(size(annvol),  cellcoords(ileft, 2),  cellcoords(ileft, 1),  cellcoords(ileft, 3));

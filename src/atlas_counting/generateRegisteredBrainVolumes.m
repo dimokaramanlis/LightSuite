@@ -150,7 +150,8 @@ areaidx          = atlas.regions.index;
 atlasres         = getOr(trstruct, 'atlasres', atlas.res);
 
 Ngroups          = numel(areaidx);
-Nforaccum        = max(av, [], 'all') + 1;
+% (the region table may list values that do not occur in the volume)
+Nforaccum        = max(double(max(av, [], 'all')), max(areaidx)) + 1;
 Npxlr            = size(av,3)/2;
 
 allmedians = nan(Ngroups, 2, opts.Nchans, 'single');

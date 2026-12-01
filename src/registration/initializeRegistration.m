@@ -9,6 +9,7 @@ addRequired(p,  'inputpath', @(x) isstring(x) || ischar(x));
 addParameter(p, 'Volume', [], @isnumeric);
 addParameter(p, 'outlierratio', 0.01, @isnumeric);
 addParameter(p, 'cloudthres', 5, @isnumeric);
+addParameter(p, 'atlasid', '', @(x) ischar(x) || isstring(x));
 
 parse(p, inputpath, varargin{:});
 params = p.Results;
@@ -30,7 +31,13 @@ end
 %==========================================================================
 % the atlas named in opts.atlasid (the Allen atlas if there is none); its
 % voxel size replaces whatever opts.atlasres said
+% (see docs/custom_atlas.md). INITIALIZEREGISTRATION(PATH, 'atlasid', ID)
+% chooses the atlas for a sample that has already been preprocessed.
+if ~isempty(char(params.atlasid))
+    opts.atlasid = char(params.atlasid);
+end
 atlas         = loadBrainAtlas(opts);
+fprintf('Registering to atlas %s (%s, %g um).\n', atlas.id, atlas.title, atlas.res);
 opts.atlasid  = atlas.id;
 opts.atlasres = atlas.res;
 downfac       = opts.atlasres/opts.registres;
