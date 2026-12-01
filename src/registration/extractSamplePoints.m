@@ -39,7 +39,8 @@ for ibatchy = 1:Nbatches(1)
             gradcurr(volcurr <thresinit) = 0;
             ipts        = find((gradcurr./volcurr)>thresuse & (volcurr > thresinit));
             [rr,cc,dd]  = ind2sub(size(volcurr), ipts);
-            X           = [xsamp(cc)',ysamp(rr)',zsamp(dd)'];
+            % reshape: indexing a batch one voxel wide gives a column, not a row
+            X           = [reshape(xsamp(cc), [], 1), reshape(ysamp(rr), [], 1), reshape(zsamp(dd), [], 1)];
             ptsall{idx} = X;
             
             % ptcloud    = pointCloud(X);
