@@ -21,11 +21,7 @@ Rmovie          = imref3d(movievolsize);
 %--------------------------------------------------------------------------
 % prepare non-rigid transform
 transpath = trstruct.tform_bspline_samp20um_to_atlas_20um_px;
-paramsfin = elastix_parameter_read(transpath);
-paramsfin.ResultImagePixelType = 'float';
-[savepath, fname, fext] = fileparts(transpath);
-new_temp_path = fullfile(savepath, sprintf('%s_temp_annotation%s', fname, fext));
-elastix_paramStruct2txt(new_temp_path, paramsfin);
+paramsfin = elastixReadParams(transpath);
 %--------------------------------------------------------------------------
 ratalas    = imref3d(trstruct.atlassize);
 
@@ -73,7 +69,7 @@ end
 %      swaps the x/y spatial axes (elastix col-major vs MATLAB row-major) and
 %      moves the component to dim 4, leaving comp order (x,y,z) intact.
 % -------------------------------------------------------------------------
-Dfield = transformix([], new_temp_path, 'verbose', false);  % [3 x y z], mm
+Dfield = elastixTransform([], transpath);                   % [3 x y z], mm
 Dfield = Dfield ./ paramsfin.Spacing(:);                    % mm -> voxels (per comp)
 Dfield = permute(Dfield, [3 2 4 1]);                        % [y x z comp], voxels
 %-------------------------------------------------------------------------
@@ -98,8 +94,6 @@ for iframe = 1:Nframes
     % to match transformix's FinalBSplineInterpolationOrder = 3 more closely.
     volumereg = imwarp(currvol, Dfield, 'cubic', 'FillValues', nan);
 
-    % volumereg = transformix(currvol,new_temp_path,...
-    %     'movingscale', opts.atlas_res.*[1 1 1], 'verbose', false);
     %----------------------------------------------------------------------
     volumereg = imwarp(volumereg, rasamp, trstruct.tform_affine_samp20um_to_atlas_10um_px, ...
         'OutputView',ratalas, 'FillValues',nan);
@@ -127,7 +121,6 @@ for iframe = 1:Nframes
     fprintf(msg);
     %----------------------------------------------------------------------
 end
-delete(new_temp_path);
 %----------------------------------------------------------------------
 res.areasignals    = res.areasignals(groupidx+1, :);
 res.areasignalsaff = res.areasignalsaff(groupidx+1, :);

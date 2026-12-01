@@ -25,11 +25,11 @@ makeNewDir(registerpath);
 % Load Allen Atlas annotation (full, uncropped — atlas coords from
 % slicePointsToAtlas already account for atlasaplims offset)
 fprintf('Loading Allen Atlas annotation...\n');
-allen_atlas_path = fileparts(which('annotation_10.nii.gz'));
+allen_atlas_path = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
 av = niftiread(fullfile(allen_atlas_path, 'annotation_10.nii.gz'));
 %--------------------------------------------------------------------------
 % Load parcellation info (same pattern as transformPointsToAtlas)
-allen_atlas_parcel_path = fileparts(which('parcellation_to_parcellation_term_membership.csv'));
+allen_atlas_parcel_path = fileparts(lightsuiteAtlasFile('parcellation_to_parcellation_term_membership.csv'));
 parcelinfo  = readtable(fullfile(allen_atlas_parcel_path, ...
     'parcellation_to_parcellation_term_membership.csv'));
 

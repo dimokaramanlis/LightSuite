@@ -26,15 +26,16 @@ if ~isempty(cppath)
     histology_cpoints = cpdata.histology_control_points;
     atlas_cpoints     = cpdata.atlas_control_points;
 else
-    histology_cpoints = repmat({zeros(0,2)}, [Nslices 1]);
-    atlas_cpoints     = repmat({zeros(0,2)}, [Nslices 1]);
+    % empty lists with the columns of the saved ones ([AP DV ML])
+    histology_cpoints = repmat({zeros(0,3)}, [Nslices 1]);
+    atlas_cpoints     = repmat({zeros(0,3)}, [Nslices 1]);
 end
 %==========================================================================
 downfac_reg = regopts.allenres/regopts.registres;
 nfac        = ceil(regopts.extentfactor * 7.5/regopts.pxsizes(1));
 
 
-allen_atlas_path = fileparts(which('average_template_10.nii.gz'));
+allen_atlas_path = fileparts(lightsuiteAtlasFile('average_template_10.nii.gz'));
 tv      = niftiread(fullfile(allen_atlas_path,'average_template_10.nii.gz'));
 av      = niftiread(fullfile(allen_atlas_path,'annotation_10.nii.gz'));
 tv      = tv(regopts.atlasaplims(1):regopts.atlasaplims(2), :, :);
@@ -159,13 +160,11 @@ for islice = 1:Nslices
     %------------------------------------------------------------------
     % inverting
     dpsaverev    = fullfile(revsavepath, sprintf('%03d_slice', islice));
-    invstats     = invertElastixTransformCP(dpsavefor, dpsaverev);
     slicenamerev = sprintf('%03d_slice_bspline_samp_to_atlas_20um.txt', islice);
     revtformpath = fullfile(revsavepath, slicenamerev);
-    elastix_paramStruct2txt(revtformpath, invstats.TransformParameters{1});
+    elastixInvert(dpsavefor, dpsaverev, revtformpath); % also removes dpsaverev
     %------------------------------------------------------------------
     rmdir(dpsavefor, 's');
-    rmdir(dpsaverev, 's');
     fprintf('Finished with slice! Took %2.2f s.\n%s\n', toc(slicetimer), msg); 
     %------------------------------------------------------------------
 end

@@ -13,7 +13,7 @@ function [parcelinfo, segmentinfo, atlasres] = loadSpinalCordAtlasTables()
 %
 %   See also LOADSPINALCORDATLAS, REORGANIZESPINALCORDAREAS.
 
-dplook = fileparts(which('Segments.csv'));
+dplook = fileparts(lightsuiteAtlasFile('Segments.csv'));
 if isempty(dplook)
     error('loadSpinalCordAtlasTables:atlasNotFound', ...
         ['Could not find the spinal cord atlas: Segments.csv is not on the ' ...

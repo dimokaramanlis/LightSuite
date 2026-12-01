@@ -37,7 +37,7 @@ function out = cellsToFlatmap(cellcoords, opts)
 %        .resourcedir flatmap resources (flatmap_butterfly.h5/.nrrd,
 %                     surface_paths_10_v3.h5, cortical_layers_10_v2.h5,
 %                     avg_layer_depths.json, labelDescription_ITKSNAPColor.txt).
-%                     Default 'D:\AllenAtlas\flatmaps'.
+%                     Default: see LIGHTSUITEFLATMAPDIR.
 %        .coordtype   'atlaspx' (default) or 'ccf_um'.
 %        .atlasres_um voxel size of 'atlaspx' coordinates (default 10).
 %        .tearpx      flatmap spread (px) of the contributing voxels above which
@@ -100,7 +100,7 @@ function out = cellsToFlatmap(cellcoords, opts)
 
 if nargin < 2, opts = struct(); end
 opts = setdefault(opts, 'pythonexe',   '');
-opts = setdefault(opts, 'resourcedir', 'D:\AllenAtlas\flatmaps');
+opts = setdefault(opts, 'resourcedir', lightsuiteFlatmapDir());
 opts = setdefault(opts, 'coordtype',   'atlaspx');
 opts = setdefault(opts, 'atlasres_um', 10);
 opts = setdefault(opts, 'tearpx',      10);

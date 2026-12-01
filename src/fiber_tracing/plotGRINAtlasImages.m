@@ -31,7 +31,7 @@ function [cf, pp, resplot] = plotGRINAtlasImages(all_results,...
     bgdata = load(mf);
     bgdata = reduceBrainGrid(bgdata.bgdata, 6);
 
-    fiber_cmap = cbrewer('qual', 'Dark2', max(3, Nfibers));
+    fiber_cmap = brewerColors('Dark2', max(3, Nfibers));
     %------------------------------------------------------------------
     % Figure layout
     %------------------------------------------------------------------
@@ -161,7 +161,7 @@ function [cf, pp, resplot] = plotGRINAtlasImages(all_results,...
     
         if Nareas > 0
             try
-                area_cmap = cbrewer('qual', 'Set1', max(Nareas, 3));
+                area_cmap = brewerColors('Set1', max(Nareas, 3));
                 area_cmap = area_cmap(1:Nareas, :);
             catch
                 area_cmap = lines(max(Nareas, 1));

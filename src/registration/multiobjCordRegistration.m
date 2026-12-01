@@ -113,11 +113,9 @@ close(cf);
 %==========================================================================
 % invert it, so points measured on the sample can be pushed into the atlas
 outdir    = fullfile(regopts.savepath, 'elastix_inverse_temp');
-invstats  = invertElastixTransformCP(pathbspl, outdir);
 tformpath = fullfile(regopts.savepath, ...
     sprintf('bspline_samp_to_atlas_%dum.txt', regopts.registres));
-elastix_paramStruct2txt(tformpath, invstats.TransformParameters{1});
-rmdir(invstats.outputDir, 's');
+elastixInvert(pathbspl, outdir, tformpath); % also removes outdir
 %==========================================================================
 % the full chain from raw sample pixels to atlas voxels
 params_pts_to_atlas = struct();

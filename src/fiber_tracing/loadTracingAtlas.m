@@ -17,13 +17,13 @@ function atlas = loadTracingAtlas()
 %   .names     – cell array of full region names, aligned with .areaidx.
 %   .colors    – N×3 RGB (0–255) region colours, aligned with .areaidx.
 
-    allen_atlas_path = fileparts(which('annotation_10.nii.gz'));
+    allen_atlas_path = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
     if isempty(allen_atlas_path)
         error('loadTracingAtlas: annotation_10.nii.gz not found on the MATLAB path.');
     end
     atlas.av = niftiread(fullfile(allen_atlas_path, 'annotation_10.nii.gz'));
 
-    parcel_path = fileparts(which('parcellation_to_parcellation_term_membership.csv'));
+    parcel_path = fileparts(lightsuiteAtlasFile('parcellation_to_parcellation_term_membership.csv'));
     if isempty(parcel_path)
         error('loadTracingAtlas: parcellation_to_parcellation_term_membership.csv not found on the MATLAB path.');
     end

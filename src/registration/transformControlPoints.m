@@ -1,19 +1,12 @@
 function cptsreg = transformControlPoints(transpath, cpts)
-%UNTITLED3 Summary of this function goes here
-%   Detailed explanation goes here
+%TRANSFORMCONTROLPOINTS Move physical points through an elastix transform.
+%
+%   CPTSREG = TRANSFORMCONTROLPOINTS(TRANSPATH, CPTS) applies the transform
+%   file TRANSPATH to the N x 2 or N x 3 points CPTS, given in physical units
+%   ((pixel - 1) * spacing, origin 0), and returns the transformed points.
+%   elastix moves points from the fixed to the moving image.
+%
+%   See also ELASTIXTRANSFORM.
 
-% we here assume origins are the same
-
-paramsfin = elastix_parameter_read(transpath);
-
-% adjust the file and rewrite it as a new temp file 
-[savepath, fname, fext] = fileparts(transpath);
-
-new_temp_path = fullfile(savepath, sprintf('%s_temp_cpts%s', fname, fext));
-elastix_paramStruct2txt(new_temp_path, paramsfin);
-
-% call final transformix
-cptsreg  = transformix(cpts,new_temp_path);
-cptsreg  = cptsreg.OutputPoint;
-delete(new_temp_path);
+cptsreg = elastixTransform(cpts, transpath);
 end

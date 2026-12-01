@@ -13,7 +13,7 @@ addParameter(p, 'cloudthres', 5, @isnumeric);
 parse(p, inputpath, varargin{:});
 params = p.Results;
 %==========================================================================
-dpbcpd          = which('bcpd.exe');
+dpbcpd          = bcpdBinary();
 params.bpcdpath = dpbcpd;
 %==========================================================================
 optsfile   = dir(fullfile(inputpath, 'regopts.mat'));
@@ -29,7 +29,7 @@ else
 end
 downfac = opts.atlasres/opts.registres;
 %==========================================================================
-allen_atlas_path = fileparts(which('average_template_10.nii.gz'));
+allen_atlas_path = fileparts(lightsuiteAtlasFile('average_template_10.nii.gz'));
 tv               = niftiread(fullfile(allen_atlas_path,'average_template_10.nii.gz'));
 tvreg            = imresize3(tv, downfac);
 %==========================================================================

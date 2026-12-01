@@ -2,7 +2,7 @@ function [distFromMidline] = getAllenDistFromMidline()
 %UNTITLED2 Summary of this function goes here
 %   Detailed explanation goes here
 
-allen_atlas_path = fileparts(which('annotation_10.nii.gz'));
+allen_atlas_path = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
 av               = niftiread(fullfile(allen_atlas_path, 'annotation_10.nii.gz'));
 parcelinfo       = readtable(fullfile(allen_atlas_path, 'parcellation_to_parcellation_term_membership.csv'));
 areaidx          = unique(parcelinfo.parcellation_index);

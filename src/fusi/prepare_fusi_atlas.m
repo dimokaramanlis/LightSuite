@@ -40,17 +40,9 @@ trparams = load(fullfile(opts.savepath, "transform_params.mat"));
 Rfix = imref3d(size(tvregori));
 Rmov = imref3d(size(tvregori));
 
-paramsfin = elastix_parameter_read(trparams.tform_bspline_samp20um_to_atlas_20um_px);
-paramsfin.ResultImagePixelType = 'float';
-[savepath, fname, fext] = fileparts(trparams.tform_bspline_samp20um_to_atlas_20um_px);
-
-new_temp_path = fullfile(savepath, sprintf('%s_temp_annotation%s', fname, fext));
-elastix_paramStruct2txt(new_temp_path, paramsfin);
-
 % call final transformix
-tvnew  = transformix(tv,new_temp_path, ...
-    'movingscale', opts.sample_res.*[1 1 1], 'verbose', false);
-delete(new_temp_path);
+tvnew  = elastixTransform(tv, trparams.tform_bspline_samp20um_to_atlas_20um_px, ...
+    'spacing', opts.sample_res.*[1 1 1], 'set', struct('ResultImagePixelType', 'float'));
 
 tvnew  = imwarp(tvnew, Rfix, trparams.tform_affine_samp20um_to_atlas_10um_px,'OutputView',Rmov);
 

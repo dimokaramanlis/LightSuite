@@ -18,7 +18,7 @@ function all_results = fitGRINFibers(savepath, all_points, diameter_um, trstruct
 %   See also ANNOTATEGRINLENS, FITFIBERINATLAS, PLOTGRINTRACINGRESULTS.
 
 if nargin < 7 || isempty(av)
-    allen_atlas_path = fileparts(which('annotation_10.nii.gz'));
+    allen_atlas_path = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
     if isempty(allen_atlas_path)
         error('annotation_10.nii.gz not found on MATLAB path.');
     end

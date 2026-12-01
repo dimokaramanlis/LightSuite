@@ -21,7 +21,7 @@ function [tv, av, parcelinfo, segmentinfo, atlasres, nativesize] = loadSpinalCor
 %   See also LOADSPINALCORDATLASANDPOINTS, LOADCORDATLASVOLUMES.
 
 %--------------------------------------------------------------------------
-dplook = fileparts(which('Segments.csv'));
+dplook = fileparts(lightsuiteAtlasFile('Segments.csv'));
 if isempty(dplook)
     error('loadSpinalCordAtlas:atlasNotFound', ...
         ['Could not find the spinal cord atlas: Segments.csv is not on the ' ...

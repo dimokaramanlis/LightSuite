@@ -41,7 +41,7 @@ if ~exist(tformpath, 'file')
     error('readBsplineField:missingFile', 'B-spline file not found: %s', tformpath);
 end
 
-F    = transformix([], tformpath, 'verbose', false);   % [ndim x Sx Sy (Sz)], mm
+F    = elastixTransform([], tformpath);                % [ndim x Sx Sy (Sz)], mm
 ndim = size(F, 1);
 D    = permute(F, [2:ndim+1, 1]) / spacing_mm;
 end

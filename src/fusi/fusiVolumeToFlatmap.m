@@ -29,7 +29,7 @@ function out = fusiVolumeToFlatmap(vol, opts)
 %        .resourcedir dir holding the shared flatmap resources
 %                     (flatmap_butterfly.h5 / .nrrd, surface_paths_10_v3.h5,
 %                     labelDescription_ITKSNAPColor.txt, manifest.json).
-%                     Default 'D:\AllenAtlas\flatmaps'.
+%                     Default: see LIGHTSUITEFLATMAPDIR.
 %        .inputres_um isotropic voxel size of vol in um (default 50).
 %        .hemisphere  'left' (default) or 'right'.
 %        .kind        streamline reduction: 'mean' (default) or 'max'.
@@ -58,7 +58,7 @@ function out = fusiVolumeToFlatmap(vol, opts)
 
 if nargin < 2, opts = struct(); end
 opts = setdefault(opts, 'pythonexe',  '');
-opts = setdefault(opts, 'resourcedir', 'D:\AllenAtlas\flatmaps');
+opts = setdefault(opts, 'resourcedir', lightsuiteFlatmapDir());
 opts = setdefault(opts, 'inputres_um', 50);
 opts = setdefault(opts, 'hemisphere', 'left');
 opts = setdefault(opts, 'kind',       'mean');

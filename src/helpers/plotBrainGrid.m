@@ -1,7 +1,8 @@
 function [f, h] = plotBrainGrid(brainGridData, ax, brain_figure, black_brain)
 % function plotBrainGrid([brainGridData], [ax])
 % 
-% To plot the wire mesh data loaded from brainGridData.npy. 
+% To plot the wire mesh of the brain outline. Without input, the mesh is
+% loaded from brainGridData.mat, which ships with LightSuite.
 
 if nargin<1 || isempty(brainGridData)
     mf = which('brainGridData.mat');

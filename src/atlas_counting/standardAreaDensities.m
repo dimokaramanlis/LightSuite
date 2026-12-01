@@ -2,7 +2,7 @@ function [densout, indsused] = standardAreaDensities()
 %UNTITLED Summary of this function goes here
 %   Detailed explanation goes here
 
-allen_atlas_path = fileparts(which('annotation_10.nii.gz'));
+allen_atlas_path = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
 dp               = fullfile(allen_atlas_path, 'ero_et_al_2018_densities.CSV');
 dpallen          = fullfile(allen_atlas_path, 'parcellation_to_parcellation_term_membership.csv');
 densfile         = readtable(dp, 'VariableNamingRule','preserve');

@@ -123,8 +123,8 @@ for ichan = 1:opts.Nchans
     backvolume = readDownStack(currfname);
     volume     = permuteBrainVolume(backvolume, trstruct.how_to_perm);
 
-    volumereg  = transformix(volume,trstruct.tform_bspline_samp20um_to_atlas_20um_px,...
-        'movingscale', opts.registres*1e-3*[1 1 1]);
+    volumereg  = elastixTransform(volume,trstruct.tform_bspline_samp20um_to_atlas_20um_px,...
+        'spacing', opts.registres*1e-3*[1 1 1]);
     volumereg                   = uint16(abs(volumereg));
     Rmoving                     = imref3d(size(volumereg));
     Rfixed                      = imref3d(trstruct.atlassize);
@@ -143,9 +143,9 @@ end
 fprintf('Calculating background fluoresence in atlas coords (per-area %s)...\n', ...
     func2str(areafun)); proctic = tic;
 
-allen_atlas_path        = fileparts(which('annotation_10.nii.gz'));
+allen_atlas_path        = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
 av                      = niftiread(fullfile(allen_atlas_path, 'annotation_10.nii.gz'));
-allen_atlas_parcel_path = fileparts(which('parcellation_to_parcellation_term_membership.csv'));
+allen_atlas_parcel_path = fileparts(lightsuiteAtlasFile('parcellation_to_parcellation_term_membership.csv'));
 
 parcelinfo       = readtable(fullfile(allen_atlas_parcel_path, 'parcellation_to_parcellation_term_membership.csv'));
 substridx        = strcmp(parcelinfo.parcellation_term_set_name, 'substructure');

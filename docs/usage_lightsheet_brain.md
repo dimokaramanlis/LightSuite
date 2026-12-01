@@ -11,7 +11,7 @@ This module registers whole-brain volumes to the Allen CCFv3 and detects labelle
 You will need:
 * A stitched TIFF dataset (output from Terastitcher or BigStitcher).
 * A fast SSD with at least 500 GB of free space for temporary processing files (`opts.fproc`).
-* [Elastix](https://elastix.lumc.nl/) installed and on your system path (used for deformable registration).
+* A working LightSuite installation: `setupLightSuite` downloads [Elastix](https://elastix.lumc.nl/) (used for deformable registration) and the Allen atlas — see [Installation](installation.md).
 
 ---
 

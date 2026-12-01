@@ -92,8 +92,8 @@ for ichan = 1:Nchannels
          'the initialisation.'], ichan, size(currvol, 3), numel(tforms));
 
     currvol   = transformCordImageSlices(currvol, tforms, raout);
-    volumereg = transformix(currvol, trstruct.tform_bspline_samp20um_to_atlas_20um_px, ...
-        'movingscale', trstruct.registrationres(1) * 1e-3 * [1 1 1]);
+    volumereg = elastixTransform(currvol, trstruct.tform_bspline_samp20um_to_atlas_20um_px, ...
+        'spacing', trstruct.registrationres(1) * 1e-3 * [1 1 1]);
     volumereg = uint16(abs(volumereg));
 
     regvol(:, :, :, ichan) = imwarp(volumereg, Rmoving, ...
