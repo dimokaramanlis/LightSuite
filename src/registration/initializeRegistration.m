@@ -9,6 +9,7 @@ addRequired(p,  'inputpath', @(x) isstring(x) || ischar(x));
 addParameter(p, 'Volume', [], @isnumeric);
 addParameter(p, 'outlierratio', 0.01, @isnumeric);
 addParameter(p, 'cloudthres', 5, @isnumeric);
+addParameter(p, 'cloudmethod', 'tissue', @(x) ischar(x) || isstring(x));
 
 parse(p, inputpath, varargin{:});
 params = p.Results;
@@ -47,31 +48,14 @@ else
 end
 %==========================================================================
 %%
-% we fist preprocess the registration volume
-centpx    = round(size(backvol)/2);
-
-naround   = round(min(centpx)/3);
-centind   = round(size(backvol)/2) + (-naround:naround)';
-topval    = quantile(backvol(centind(:,1), centind(:,2),centind(:,3)), 0.999,'all')*2;
-bottomval = 0;
-newvol    = (single(backvol)-single(bottomval))/single(topval-bottomval);
-%==========================================================================
-% we then prepare the volume and extract corresponding points 
-fprintf('Creating cloud for sample volume... '); tic;
-volumereg  = permuteBrainVolume(newvol, permvec);
-ls_cloud   = extractSamplePoints(volumereg, params.cloudthres);
-fprintf('Done! Took %2.1f s. Found %d points.\n', toc, ls_cloud.Count);
-%==========================================================================
-% load atlas and extract corresponding points
-fprintf('Loading atlas data and generating the atlas cloud... '); tic;
-av      = niftiread(fullfile(allen_atlas_path,'annotation_10.nii.gz'));
-avreg   = imresize3(av, downfac, 'Method','nearest');
-
-% tv_cloud = extractVolumePoints(tvreg, 15);
-tvforpoints             = single(tvreg);
-tvforpoints(avreg == 0) = 0;
-tv_cloud                = extractVolumePointsGradient(tvforpoints, 20, 5);
-fprintf('Done! Took %2.1f s. Found %d points.\n', toc, tv_cloud.Count);
+% the point clouds of the sample and of the atlas (extractRegistrationClouds)
+fprintf('Creating the point clouds of sample and atlas (%s)... ', params.cloudmethod); tic;
+volumereg = permuteBrainVolume(backvol, permvec);
+av        = niftiread(fullfile(allen_atlas_path,'annotation_10.nii.gz'));
+avreg     = imresize3(av, downfac, 'Method','nearest');
+[ls_cloud, tv_cloud] = extractRegistrationClouds(backvol, permvec, tvreg, avreg, params.cloudmethod, params.cloudthres);
+volumereg = single(volumereg);
+fprintf('Done! Took %2.1f s. Found %d (sample) and %d (atlas) points.\n', toc, ls_cloud.Count, tv_cloud.Count);
 %==========================================================================
 % the first step is to make sure our sample is nicely aligned
 fprintf('Obtaining initial similarity transform... '); tic;
