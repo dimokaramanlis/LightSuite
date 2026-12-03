@@ -1,6 +1,12 @@
 function params_pts_to_atlas = multiobjRegistration(opts, contol_point_wt, usemultistep)
-%UNTITLED Summary of this function goes here
-%   Detailed explanation goes here
+%MULTIOBJREGISTRATION Registers the atlas to a sample volume.
+%
+%   Starts from the similarity transform of INITIALIZEREGISTRATION and fits
+%   an affine and then a B-spline transform with elastix. If the user has
+%   set control points, their distance enters the cost of both fits with
+%   weight CONTOL_POINT_WT. Without user points both fits use the image
+%   similarity only: the point term is kept with weight 0 and one dummy
+%   pair. The automatic point pairs of the initialisation are not used.
 
 %==========================================================================
 % read reg volume and control points
@@ -21,18 +27,12 @@ permvec = getOr(regopts, 'permute_sample_to_atlas', [1 3 2]);
 volume  = permuteBrainVolume(volume, permvec);
 fprintf('Done! Took %2.2f s\n', toc);
 %==========================================================================
-% we load automated control points
-autocptshistology = regopts.autocpsample;
-autocptsatlas     = regopts.autocpatlas/regopts.downfac_reg;
-distancethin      = 1000/regopts.atlasres;
-if ~opts.augmentpoints
-    distancethin = 3*distancethin;
-end
-%==========================================================================
-% we also load user points
-cppath        = dir(fullfile(opts.savepath,'*tform.mat'));
-cptshistology = zeros(0, 3);
-cptsatlas     = zeros(0, 3);
+% we load user points, if there are any. Only these enter the fits: the
+% automatic point pairs of the initialisation are not used here
+cppath         = dir(fullfile(opts.savepath,'*tform.mat'));
+cptshistology  = zeros(0, 3);
+cptsatlas      = zeros(0, 3);
+original_trans = regopts.original_trans;
 if ~isempty(cppath)
     dpcp     = fullfile(cppath.folder,   cppath.name);
     cpdata   = load(dpcp);
@@ -41,64 +41,70 @@ if ~isempty(cppath)
     np1           = cellfun(@(x) size(x,1),cpdata.atlas_control_points);
     np2           = cellfun(@(x) size(x,1),cpdata.histology_control_points);
     ikeep         = np1==np2 & np1>0;
-    cptsatlas     = cat(1, cpdata.atlas_control_points{ikeep});
-    cptshistology = cat(1, cpdata.histology_control_points{ikeep});
-    cptsatlas     = cptsatlas(:, 1:3);
-    cptshistology = cptshistology(:, 1:3);
+    if any(ikeep)
+        cptsatlas     = cat(1, cpdata.atlas_control_points{ikeep});
+        cptshistology = cat(1, cpdata.histology_control_points{ikeep});
+        cptsatlas     = cptsatlas(:, 1:3);
+        cptshistology = cptshistology(:, 1:3);
+    end
 
     if isfield(cpdata, 'ori_trans')
         original_trans = cpdata.ori_trans;
-    else
-        original_trans = regopts.original_trans;
     end
-
+end
+hasuserpts = size(cptshistology, 1) > 0;
+if hasuserpts
     % make sure x is in the correct place
     cptsatlas     = cptsatlas(:, [2 1 3]);
     cptshistology = cptshistology(:, [2 1 3]);
     cptshistology = original_trans.transformPointsInverse(cptshistology);
     cptsatlas     = cptsatlas/regopts.downfac_reg;
-
-    Dall              = pdist2(cptsatlas, autocptsatlas);
-    ikeepatlas        = all(Dall > distancethin, 1);
-
-    autocptshistology = autocptshistology(ikeepatlas, :);
-    autocptsatlas     = autocptsatlas(ikeepatlas, :);
-    fprintf('Found %d user-defined control points.\n', size(cptshistology, 1));    
+    fprintf('Found %d user-defined control points.\n', size(cptshistology, 1));
+else
+    % without user points the fits use the image similarity only: the point
+    % term stays in the cost with weight 0 and a single dummy pair
+    contol_point_wt = 0;
+    fprintf('No user-defined control points, fitting on image similarity only.\n');
 end
+dummypt = (size(volume, [2 1 3]) + 1)/2;
 %==========================================================================
-idxkeep         = thinPointList(autocptsatlas, distancethin);
-fprintf('Augmentation with %d auto-extracted control points.\n', nnz(idxkeep));
-afcptsatlas     = [cptsatlas; autocptsatlas(idxkeep, :)];
-afcptshistology = [cptshistology; autocptshistology(idxkeep, :)];
-tform_aff       = fitAffineTrans3D(afcptsatlas, afcptshistology);
-cpaffine        = tform_aff.transformPointsForward(cptsatlas);
-if size(cpaffine, 1) == 0
-    % revert to automated mode
-    contol_point_wt = contol_point_wt/2;
-    cptshistology   = autocptshistology(idxkeep, :);
-    cpaffine        = tform_aff.transformPointsForward(autocptsatlas(idxkeep, :));
-end
-%==========================================================================
-% subplot(1,2,1)
-% plot(cptshistology(:),cptsatlas(:),'o')
-% title('Conrol points -  no alignment')
-% subplot(1,2,2)
-% plot(cptshistology(:),cpaffine(:),'o')
-% title('Conrol points - after affine transform')
-
-%==========================================================================
-% load atlas
+% load atlas and bring it to the sample with the similarity transform of
+% the initialisation (atlas px -> sample px)
 atlas   = loadBrainAtlas(regopts);
 fprintf('Loading and warping the atlas (%s)... \n', atlas.id); tic;
 tv      = atlas.tv;
 av      = atlas.av;
 atlas.tv = []; atlas.av = [];
 
-Rmoving  = imref3d(size(tv));
-Rfixed   = imref3d(size(volume));
+Rmoving    = imref3d(size(tv));
+Rfixed     = imref3d(size(volume));
+fdown      = regopts.downfac_reg;
+Sdown      = [fdown*eye(3), (0.5 - 0.5*fdown)*ones(3, 1); 0 0 0 1];
+tform_init = affinetform3d(original_trans.invert.A * Sdown);
+tvinit     = imwarp(tv, Rmoving, tform_init, 'OutputView',Rfixed);
+fprintf('Done! Took %2.2f s\n', toc);
+%==========================================================================
+% affine registration on image similarity and, if present, user points
+if hasuserpts
+    affmoving = tform_init.transformPointsForward(cptsatlas);
+    afffixed  = cptshistology;
+else
+    affmoving = dummypt;
+    afffixed  = dummypt;
+end
+[~, ~, affpath] = performMultObjAffineRegistration(tvinit, volume, opts.registres*1e-3, ...
+    affmoving, afffixed, contol_point_wt, regopts.savepath);
+clear tvinit;
+tform_el  = parse_elastix_tform_all(affpath);
+tform_aff = affinetform3d(tform_el.A * tform_init.A);
+if hasuserpts
+    cpaffine = tform_aff.transformPointsForward(cptsatlas);
+else
+    cpaffine      = dummypt;
+    cptshistology = dummypt;
+end
 tvaffine = imwarp(tv, Rmoving, tform_aff, 'OutputView',Rfixed);
 avaffine = imwarp(av, Rmoving, tform_aff, 'nearest','OutputView',Rfixed);
-fprintf('Done! Took %2.2f s\n', toc);
 %==========================================================================
 % we plot the affine step
 voltoshow = uint8(255*single(volume)/single(quantile(volume, 0.999, 'all')));
