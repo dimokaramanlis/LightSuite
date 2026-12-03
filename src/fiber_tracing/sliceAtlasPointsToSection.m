@@ -24,7 +24,8 @@ function [isec, rc, Dfields] = sliceAtlasPointsToSection(pts, trstruct, sliceinf
 
     % registered-volume grid: the 20 µm atlas reference at 10 µm pixels
     Ra  = trstruct.space3d_atlas_20um;
-    Ra  = imref3d(Ra.ImageSize * 2, Ra.XWorldLimits, Ra.YWorldLimits, Ra.ZWorldLimits);
+    upfac = sliceinfo.px_register / getOr(trstruct, 'atlasres', sliceinfo.px_atlas);   % 2 for the Allen atlas
+    Ra  = imref3d(round(Ra.ImageSize * upfac), Ra.XWorldLimits, Ra.YWorldLimits, Ra.ZWorldLimits);
     Rs0 = trstruct.space3d_sample_20um;
     sz2 = Ra.ImageSize(2:3);                          % in-plane [DV ML] at 10 µm
     Rs  = imref3d([ceil(Rs0.ImageExtentInWorldY), sz2], ...
@@ -44,7 +45,7 @@ function [isec, rc, Dfields] = sliceAtlasPointsToSection(pts, trstruct, sliceinf
     isec(rap < min(sids) - 0.5 | rap > max(sids) + 0.5) = NaN;
 
     rc = nan(size(pts, 1), 2);
-    sc = sliceinfo.px_register / sliceinfo.px_atlas;   % 10 µm px per 20 µm unit
+    sc = sliceinfo.px_register / getOr(trstruct, 'atlasres', sliceinfo.px_atlas);   % 10 µm px per 20 µm unit
     for k = unique(isec(~isnan(isec)))'
         ii = isec == k;
         % plane pixel (row = DV, col = ML) -> rahist world -> affine
@@ -58,7 +59,7 @@ function [isec, rc, Dfields] = sliceAtlasPointsToSection(pts, trstruct, sliceinf
         dx = interpn(D{1}, b(:, 1), b(:, 2), 'linear', 0);
         dy = interpn(D{2}, b(:, 1), b(:, 2), 'linear', 0);
         % elastix grid: origin 0, spacing px_atlas; moving image spacing px_process
-        m  = ((b - 1) * sliceinfo.px_atlas * 1e-3 + [dx dy]) / (sliceinfo.px_process * 1e-3) + 1;
+        m  = ((b - 1) * getOr(trstruct, 'atlasres', sliceinfo.px_atlas) * 1e-3 + [dx dy]) / (sliceinfo.px_process * 1e-3) + 1;
         rc(ii, :) = m(:, [2 1]);
     end
 end
@@ -69,7 +70,7 @@ function D = sectionDisplacement(trstruct, sliceinfo, savepath, k, sz2)
     revdir = fullfile(savepath, 'elastix_reverse');
     if ~exist(revdir, 'dir'); revdir = trstruct.tformbspline_samp20um_to_atlas_20um; end
     f  = dir(fullfile(revdir, sprintf('%03d_slice_*', k)));
-    grid = struct('Size', flip(sz2), 'Spacing', ones(1, 2) * sliceinfo.px_atlas * 1e-3);
+    grid = struct('Size', flip(sz2), 'Spacing', ones(1, 2) * getOr(trstruct, 'atlasres', sliceinfo.px_atlas) * 1e-3);
     F    = elastixTransform([], fullfile(f(1).folder, f(1).name), 'set', grid); % [2 x Ncol x Nrow]
     D   = {squeeze(F(1, :, :)), squeeze(F(2, :, :))};
 end

@@ -12,8 +12,10 @@ function [out, D] = brainPointTransform(pts, trstruct, direction, varargin)
 %     'raw'    full-resolution sample pixels, the 'cell_locations' convention.
 %     'reg'    voxels of the permuted 20 um registration volume, i.e. of
 %              permuteBrainVolume(sample_register_20um.tif, how_to_perm).
-%     'atlas'  voxels of the 10 um Allen CCFv3 volumes, as [dim2 dim1 dim3]
-%              of annotation_10 (= [DV AP ML]); round and swap to index it.
+%     'atlas'  voxels of the atlas the sample was registered to (the 10 um
+%              Allen CCFv3 unless TRSTRUCT.atlasid says otherwise), as
+%              [dim2 dim1 dim3] of its annotation volume (= [DV AP ML]);
+%              round and swap to index it.
 %
 %   DIRECTION is one of 'raw2atlas', 'atlas2raw', 'raw2reg', 'reg2raw',
 %   'reg2atlas', 'atlas2reg'.
@@ -69,7 +71,9 @@ if size(pts, 2) < 3
 end
 
 xyz   = double(pts(:, 1:3));
-regum = trstruct.atlasres * 2;                         % registration voxel, um
+% registration voxel, um (20; registrations saved before the field existed
+% were all made at twice the 10 um atlas voxel)
+regum = getOr(trstruct, 'registres', trstruct.atlasres * 2);
 
 needfield = opt.UseBspline && contains(direction, 'atlas');
 if needfield && isempty(D)

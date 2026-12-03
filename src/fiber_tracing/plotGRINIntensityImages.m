@@ -99,7 +99,12 @@ function [cf, pp] = plotGRINIntensityImages(all_results, intensity_results, chan
     %----------------------------------------------------------------------
     currax = pp(1).select();
     cla(currax);
-    plotBrainGrid([], currax);
+    % the brain outline exists for the Allen atlas only
+    if strcmp(getOr(all_results{1}, 'atlasid', 'allen2020_10um'), 'allen2020_10um')
+        plotBrainGrid([], currax);
+    else
+        view(currax, 3); axis(currax, 'equal');
+    end
     hold(currax, 'on');
 
     for ii = 1:Nfibers

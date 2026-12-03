@@ -14,7 +14,8 @@ opts.savepath   = fullfile(opts.datafolder, 'lightsuite');
 % some processing options
 opts.tifftype           = 'channelperfile'; % can be planeperfile or channelperfile 
 opts.pxsize             = [6.55 6.55 5]; % voxel size, xy and z, in um
-opts.atlasres           = 10; % better keep this fixed for highest resolution, in um
+opts.atlasid            = 'allen2020_10um'; % atlas to register to; see docs/custom_atlas.md to add your own
+opts.atlasres           = 10; % voxel size of the atlas in um (taken from the atlas at registration)
 opts.registres          = 20; % resolution to do the nonrigid registration, keep fixed, in um
 opts.usegpu             = true; % activate if you have a GPU, used for cell detection
 % cell detection parameters

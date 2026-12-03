@@ -60,7 +60,8 @@ function probe = fitProbeTrajectory(points, atlas)
     % 2. Sample the annotation volume along the line (~1 µm = 0.1 vox steps)
     %------------------------------------------------------------------
     seg_len_vox = norm(diff(probe_fit_line, 1, 1));   % length in atlas voxels
-    n_coords    = max(2, round(seg_len_vox * 10));
+    voxum       = getOr(atlas, 'res', 10);                 % atlas voxel size, um
+    n_coords    = max(2, round(seg_len_vox * voxum));
 
     ap = round(linspace(probe_fit_line(1,1), probe_fit_line(2,1), n_coords));
     dv = round(linspace(probe_fit_line(1,2), probe_fit_line(2,2), n_coords));
@@ -93,7 +94,7 @@ function probe = fitProbeTrajectory(points, atlas)
     %------------------------------------------------------------------
     % 4. Depths along the trajectory (µm), referenced to the brain entry
     %------------------------------------------------------------------
-    step_um   = (seg_len_vox * 10) / (n_coords - 1);  % atlas voxel = 10 µm
+    step_um   = (seg_len_vox * voxum) / (n_coords - 1);
     first_in  = find(store, 1, 'first');
     last_in   = find(store, 1, 'last');
     depth_ref = boundaries(first_in, 1);

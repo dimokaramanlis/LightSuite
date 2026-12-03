@@ -17,13 +17,15 @@ function all_results = fitGRINFibers(savepath, all_points, diameter_um, trstruct
 %
 %   See also ANNOTATEGRINLENS, FITFIBERINATLAS, PLOTGRINTRACINGRESULTS.
 
+% the atlas of the registration (the 10 um Allen atlas for older ones)
+atlasid = brainAtlasId(trstruct);
+voxum   = getOr(trstruct, 'atlasres', 10);     % atlas voxel size, um
 if nargin < 7 || isempty(av)
-    allen_atlas_path = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
-    if isempty(allen_atlas_path)
-        error('annotation_10.nii.gz not found on MATLAB path.');
-    end
     fprintf('Loading annotation volume...\n');
-    av = niftiread(fullfile(allen_atlas_path, 'annotation_10.nii.gz'));
+    atlas = loadBrainAtlas(trstruct, 'annotation');
+    av    = atlas.av;
+    voxum = atlas.res;
+    clear atlas
 end
 
 grp_cnts   = cellfun(@(x) size(x, 1), all_points);
@@ -38,9 +40,9 @@ fprintf('--- GRIN Lens Fitting (%d fiber(s)) ---\n', numel(valid_grps));
 % offsets run back up the fiber track toward the entry). The whole range
 % is stored; plotGRINAtlasImages shows only the non-negative depths.
 depths_um  = grinTracingDepths();
-depths_vox = depths_um / 10;
+depths_vox = depths_um / voxum;
 Ndepths    = numel(depths_um);
-radius_vox = (diameter_um / 2) / 10;
+radius_vox = (diameter_um / 2) / voxum;
 
 % all fibers' points to atlas space in one call (same transform as cells)
 counts     = grp_cnts(valid_grps);
@@ -59,7 +61,8 @@ for ki = 1:numel(valid_grps)
 
     % av is passed in so the fit can read the brain surface where the
     % implant enters and keep the axis within 45° of going straight in.
-    [center_vox, normal_vox, fit_info] = fitFiberInAtlas(atlas_pts(:, [2 1 3]), radius_vox, av);
+    [center_vox, normal_vox, fit_info] = fitFiberInAtlas(atlas_pts(:, [2 1 3]), radius_vox, av, ...
+        'VoxelSize', voxum);
     fprintf('  Centre: [%.1f  %.1f  %.1f]  Normal: [%.3f  %.3f  %.3f]\n', center_vox, normal_vox);
 
     slices_av = cell(1, Ndepths);
@@ -78,6 +81,8 @@ for ki = 1:numel(valid_grps)
     res.slices_av  = slices_av;
     res.rvec_arr   = rvec_arr;
     res.fit_info   = fit_info;
+    res.atlasid    = atlasid;
+    res.atlasres   = voxum;
 
     outfile = fullfile(savepath, sprintf('grin_fiber%d_atlas.mat', g));
     save(outfile, '-struct', 'res');

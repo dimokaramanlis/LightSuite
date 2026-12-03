@@ -387,7 +387,7 @@ function fit_and_show_probes(gui_fig)
 
     % Load atlas resources once (shared across all probes)
     fprintf('Loading annotation volume and parcellation...\n');
-    atlas = loadTracingAtlas();
+    atlas = loadTracingAtlas(gui_data.trstruct);
 
     %------------------------------------------------------------------
     % Transform all probe points to atlas space in a single call
@@ -443,5 +443,5 @@ function fit_and_show_probes(gui_fig)
     fprintf('\nSaved probe_ccf (%d probe(s)) to %s\n', numel(probe_ccf), outfile);
 
     % Show trajectory figure
-    plotProbeAtlasImages(probe_ccf);
+    plotProbeAtlasImages(probe_ccf, atlas.id);
 end

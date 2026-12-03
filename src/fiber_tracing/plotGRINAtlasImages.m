@@ -27,9 +27,13 @@ function [cf, pp, resplot] = plotGRINAtlasImages(all_results,...
 
     Ndepths = max(cellfun(@(x) numel(x.depths_um), all_results));
     Nfibers = numel(all_results);
-    mf = which('brainGridData.mat');
-    bgdata = load(mf);
-    bgdata = reduceBrainGrid(bgdata.bgdata, 6);
+    % the brain outline exists for the Allen atlas only
+    isallen = strcmp(getOr(all_results{1}, 'atlasid', 'allen2020_10um'), 'allen2020_10um');
+    if isallen
+        mf = which('brainGridData.mat');
+        bgdata = load(mf);
+        bgdata = reduceBrainGrid(bgdata.bgdata, 6);
+    end
 
     fiber_cmap = brewerColors('Dark2', max(3, Nfibers));
     %------------------------------------------------------------------
@@ -58,7 +62,11 @@ function [cf, pp, resplot] = plotGRINAtlasImages(all_results,...
 
 
     currax = pp(1).select(); cla;
-    plotBrainGrid(bgdata, currax);
+    if isallen
+        plotBrainGrid(bgdata, currax);
+    else
+        view(currax, 3); axis(currax, 'equal');
+    end
     hold on;
 
      % Calculate 3D coordinates of the cylinder surface

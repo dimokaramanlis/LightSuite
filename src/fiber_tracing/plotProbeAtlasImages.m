@@ -1,4 +1,4 @@
-function [cf, pp] = plotProbeAtlasImages(probe_ccf)
+function [cf, pp] = plotProbeAtlasImages(probe_ccf, atlasid)
 % PLOTPROBEATLASIMAGES  Visualise fitted Neuropixels probe trajectories.
 %
 %   [CF, PP] = plotProbeAtlasImages(PROBE_CCF)
@@ -38,12 +38,17 @@ function [cf, pp] = plotProbeAtlasImages(probe_ccf)
     %------------------------------------------------------------------
     % Brain-grid wireframe
     %------------------------------------------------------------------
-    mf = which('brainGridData.mat');
-    if isempty(mf)
-        error('plotProbeAtlasImages: brainGridData.mat not found on the MATLAB path.');
+    % (the outline exists for the Allen atlas only; ATLASID, optional, is the
+    % atlas the probes were traced in)
+    isallen = nargin < 2 || isempty(atlasid) || strcmp(atlasid, 'allen2020_10um');
+    if isallen
+        mf = which('brainGridData.mat');
+        if isempty(mf)
+            error('plotProbeAtlasImages: brainGridData.mat not found on the MATLAB path.');
+        end
+        bgdata = load(mf);
+        bgdata = reduceBrainGrid(bgdata.bgdata, 6);
     end
-    bgdata = load(mf);
-    bgdata = reduceBrainGrid(bgdata.bgdata, 6);
 
     %------------------------------------------------------------------
     % Figure layout
@@ -67,7 +72,11 @@ function [cf, pp] = plotProbeAtlasImages(probe_ccf)
     %------------------------------------------------------------------
     ax3d = pp(1).select();
     cla(ax3d);
-    plotBrainGrid(bgdata, ax3d);
+    if isallen
+        plotBrainGrid(bgdata, ax3d);
+    else
+        view(ax3d, 3); axis(ax3d, 'equal');
+    end
     hold(ax3d, 'on');
 
     for ii = 1:Nprobes

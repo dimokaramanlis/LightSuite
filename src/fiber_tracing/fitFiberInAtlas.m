@@ -113,6 +113,7 @@ function [center, normal, info] = fitFiberInAtlas(pts, radius_vox, av, varargin)
     addParameter(ip, 'TipQuantile', 0.99,    @(x) isnumeric(x) && isscalar(x) && x > 0 && x <= 1);
     addParameter(ip, 'OrientAxis',  [0 1 0], @(x) isnumeric(x) && numel(x) == 3);
     addParameter(ip, 'Verbose',     true,    @(x) islogical(x) || isnumeric(x));
+    addParameter(ip, 'VoxelSize',   10,      @(x) isnumeric(x) && isscalar(x) && x > 0);  % um, for the report
     if nargin < 3; av = []; end
     parse(ip, pts, radius_vox, av, varargin{:});
     opt = ip.Results;
@@ -191,7 +192,7 @@ function [center, normal, info] = fitFiberInAtlas(pts, radius_vox, av, varargin)
     if opt.Verbose
         if entry.found
             fprintf('  fitFiberInAtlas: %d points | entry normal [%.2f %.2f %.2f] from %d surface voxels %.0f µm away (surface varies ±%.0f°)\n', ...
-                N, n_entry, entry.n_vox, 10 * entry.dist, entry.spread);
+                N, n_entry, entry.n_vox, opt.VoxelSize * entry.dist, entry.spread);
         else
             fprintf('  fitFiberInAtlas: %d points | no brain surface found, entry normal defaults to [%.2f %.2f %.2f]\n', ...
                 N, n_entry);
@@ -199,9 +200,9 @@ function [center, normal, info] = fitFiberInAtlas(pts, radius_vox, av, varargin)
         fprintf('    axis leans %.1f° from it (%.1f°, %.1f° per axis, limit ±%.0f°)\n', ...
             ang_entry, tilt(1), tilt(2), opt.MaxTilt);
         fprintf('    covering radius %.1f vox = %.0f µm diameter (%.2f x nominal) | %d stray point(s)\n', ...
-            R_cov, 2 * 10 * R_cov, info.radius_ratio, info.n_outliers);
+            R_cov, 2 * opt.VoxelSize * R_cov, info.radius_ratio, info.n_outliers);
         fprintf('    annotated depth %.0f µm = %.1f diameters (surface prior weight %.2f)\n', ...
-            10 * extent, info.depth_in_diameters, info.prior_weight);
+            opt.VoxelSize * extent, info.depth_in_diameters, info.prior_weight);
     end
 
     if at_bound

@@ -39,7 +39,8 @@ function [intensity_results, channames] = extractGRINSliceIntensitySlices(savepa
 
     pxsize_um = opt.PixelSize;
     if isempty(pxsize_um); pxsize_um = sliceinfo.px_process; end
-    step_vox = pxsize_um / 10;
+    voxum    = getOr(trstruct, 'atlasres', 10);   % atlas voxel size, um
+    step_vox = pxsize_um / voxum;
 
     fprintf('Sampling aligned sections at %.2f µm (%d channel(s)):\n', ...
         pxsize_um, numel(chans));
@@ -67,7 +68,7 @@ function [intensity_results, channames] = extractGRINSliceIntensitySlices(savepa
 
         pts = zeros(Ngrid^2 * Ndepths, 3);         % [AP DV ML], all depths stacked
         for id = 1:Ndepths
-            c  = res.center_vox(:)' + depths_um(id) / 10 * n;
+            c  = res.center_vox(:)' + depths_um(id) / voxum * n;
             ii = (id - 1) * Ngrid^2 + (1:Ngrid^2);
             pts(ii, :) = c + G1(:) * e1 + G2(:) * e2;
         end
@@ -84,7 +85,7 @@ function [intensity_results, channames] = extractGRINSliceIntensitySlices(savepa
             slices_av = cell(1, Ndepths);
             for id = 1:Ndepths
                 slices_av{id} = extractAnnotationCircularSlice(opt.Annotation, ...
-                    res.center_vox(:)', n, radius, depths_um(id) / 10, step_vox);
+                    res.center_vox(:)', n, radius, depths_um(id) / voxum, step_vox);
             end
         end
 

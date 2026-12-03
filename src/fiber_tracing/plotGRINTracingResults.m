@@ -152,27 +152,13 @@ function [cf, cf_intensity, pp, resout] = plotGRINTracingResults(savepath, varar
     %----------------------------------------------------------------------
     % 3. Load Allen CCF atlas resources (annotation volume + parcellation)
     %----------------------------------------------------------------------
-    allen_atlas_path = fileparts(lightsuiteAtlasFile('annotation_10.nii.gz'));
-    if isempty(allen_atlas_path)
-        error('plotGRINTracingResults: annotation_10.nii.gz not found on the MATLAB path.');
-    end
-
-    parcel_path = fileparts(lightsuiteAtlasFile('parcellation_to_parcellation_term_membership.csv'));
-    if isempty(parcel_path)
-        error('plotGRINTracingResults: parcellation_to_parcellation_term_membership.csv not found on the MATLAB path.');
-    end
-
-    fprintf('Loading parcellation table ...\n');
-    parcelinfo = readtable(fullfile(parcel_path, 'parcellation_to_parcellation_term_membership.csv'));
-
-    substridx   = strcmp(parcelinfo.parcellation_term_set_name, 'substructure');
-    [areaidx, ib] = unique(parcelinfo.parcellation_index(substridx));
-    namessub    = parcelinfo.parcellation_term_acronym(substridx);
-    namessub    = namessub(ib);
-    colorsub    = [parcelinfo.red(substridx), ...
-                   parcelinfo.green(substridx), ...
-                   parcelinfo.blue(substridx)];
-    colorsub    = colorsub(ib, :);
+    % the atlas the sample was registered to (the Allen CCF for older samples)
+    fprintf('Loading region table ...\n');
+    atlasinfo = loadBrainAtlas(sampleAtlasId(savepath), 'info');
+    areaidx   = atlasinfo.regions.index;
+    namessub  = atlasinfo.regions.acronym;
+    colorsub  = [atlasinfo.regions.red, atlasinfo.regions.green, atlasinfo.regions.blue];
+    voxum     = atlasinfo.res;                    % atlas voxel size, um
 
     %----------------------------------------------------------------------
     % 4. Bring every fiber onto the standard depth range
@@ -182,8 +168,8 @@ function [cf, cf_intensity, pp, resout] = plotGRINTracingResults(savepath, varar
     % the negative offsets above the tip) so the stored data is uniform; this
     % needs the annotation volume, but only when something is actually missing.
     % Files saved with the older, narrower slice extent are re-sampled too.
-    av_file = fullfile(allen_atlas_path, 'annotation_10.nii.gz');
-    [all_results, atlas_regen, av] = ensureStandardDepths(all_results, av_file);
+    av_file = atlasinfo.id;   % the annotation is loaded only when needed
+    [all_results, atlas_regen, av] = ensureStandardDepths(all_results, av_file, voxum);
 
     %----------------------------------------------------------------------
     % 5. Intensity: raw full-resolution data, or volume_registered/
@@ -222,7 +208,7 @@ function [cf, cf_intensity, pp, resout] = plotGRINTracingResults(savepath, varar
             metas{k} = struct('source', src, 'pxsize_um', pxum, ...
                 'channels', chans(:)', 'center_vox', r.center_vox(:)', ...
                 'normal_vox', r.normal_vox(:)', 'radius_vox', r.radius_vox, ...
-                'depths_um', r.depths_um(:)', 'grid', grinSliceGrid(r.radius_vox, pxum / 10));
+                'depths_um', r.depths_um(:)', 'grid', grinSliceGrid(r.radius_vox, pxum / voxum));
         end
         cached = ~opt.Recompute && all(cellfun(@(r, m) isfield(r, 'int_meta') && ...
             isfield(r, 'rvec_int') && isfield(r, 'slices_av_int') && ...
@@ -247,7 +233,7 @@ function [cf, cf_intensity, pp, resout] = plotGRINTracingResults(savepath, varar
             try
                 if isempty(av)   % annotation on the same fine grid needs the volume
                     fprintf('Loading annotation volume ...\n');
-                    av = niftiread(av_file);
+                    av = getfield(loadBrainAtlas(av_file, 'annotation'), 'av'); %#ok<GFLD>
                 end
                 if is_slice
                     [intensity_results, channames_int] = extractGRINSliceIntensitySlices( ...
@@ -358,7 +344,7 @@ end
 
 %==========================================================================
 
-function [all_results, regen, av] = ensureStandardDepths(all_results, av_file)
+function [all_results, regen, av] = ensureStandardDepths(all_results, av_file, voxum)
 % Re-sample each fiber's atlas cross-sections at grinTracingDepths() and on
 % the grinSliceGrid() extent when the stored ones differ, and report which
 % fibers were changed.
@@ -384,8 +370,8 @@ function [all_results, regen, av] = ensureStandardDepths(all_results, av_file)
 
     fprintf('Re-sampling atlas cross-sections at %d depths (%d to %d µm) for %d fiber(s) ...\n', ...
         ns, standard(1), standard(end), nnz(regen));
-    av = niftiread(av_file);
-    dvox = standard / 10;
+    av = getfield(loadBrainAtlas(av_file, 'annotation'), 'av'); %#ok<GFLD>
+    dvox = standard / voxum;
 
     for k = find(regen)
         r  = all_results{k};
