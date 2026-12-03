@@ -14,8 +14,7 @@ function volout = transformCordImageSlices(cordvol, tforms, raout)
 %
 %   See also COMPUTESTRAIGHTENINGTRANSFORMS, CORDSTRAIGHTENPOINTS.
 
-isamps  = randperm(numel(cordvol), min(2e4, numel(cordvol)));
-suse    = cordvol(isamps);
+suse    = getRandomValsFromArray(cordvol, 2e4);
 backval = mode(suse(suse > 0));
 
 raim   = imref2d(size(cordvol, [1 2]));

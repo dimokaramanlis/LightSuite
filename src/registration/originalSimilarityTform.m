@@ -3,12 +3,13 @@ function transinit = originalSimilarityTform(samppts, atlaspts, params)
 
 %==========================================================================
 % downsample clouds to a reasonable size
-rng(1);
 Ndownls      = max(round(samppts.Count/1e4), 6);
 Ndowntv      = max(round(atlaspts.Count/5e4), 6);
 
-ls_cloud_use = pcdownsample(samppts,'nonuniformGrid', Ndownls,'PreserveStructure',true);
-tv_cloud_use = pcdownsample(atlaspts,'nonuniformGrid',Ndowntv,'PreserveStructure',true);
+% (pcdownsample 'nonuniformGridSample' is not controlled by rng and gave a
+% different transform on every run)
+ls_cloud_use = downsampleCloudNonuniform(samppts, Ndownls);
+tv_cloud_use = downsampleCloudNonuniform(atlaspts, Ndowntv);
 tvpoints = tv_cloud_use.Location;
 lspoints = ls_cloud_use.Location;
 %==========================================================================

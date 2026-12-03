@@ -139,8 +139,7 @@ switch mode
         
         gui_data.volume = imwarp(volload, Rvolume_orig, opts.original_trans, 'OutputView',gui_data.Rmoving);
         
-        irand = randperm(numel(gui_data.volume), min(numel(gui_data.volume), 1e4));
-        factv = 255/single(quantile(gui_data.volume(irand),0.999,"all"));
+        factv = 255/single(quantile(getRandomValsFromArray(gui_data.volume, 1e4),0.999,"all"));
         gui_data.volume = uint8(single(gui_data.volume)*factv);
         
         gui_data.Rvolume = imref3d(size(gui_data.volume));
@@ -756,8 +755,7 @@ function gui_data = refit_similarity_and_reset(gui_fig, gui_data)
                              gui_data.original_trans, 'OutputView', gui_data.Rmoving);
                          
     % Re-calculate brightness factors for visualization
-    irand = randperm(numel(gui_data.volume), min(numel(gui_data.volume), 1e4));
-    factv = 255 / single(quantile(gui_data.volume(irand), 0.999, "all"));
+    factv = 255 / single(quantile(getRandomValsFromArray(gui_data.volume, 1e4), 0.999, "all"));
     gui_data.volume = uint8(single(gui_data.volume) * factv);
     
     msgbox(sprintf('Similarity transform updated!\nMSE: %.2f', mse), 'Success');

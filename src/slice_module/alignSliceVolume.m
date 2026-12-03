@@ -105,7 +105,8 @@ for islice = 1:Nslices_now
     pccloud   = pointCloud(gather([col, row, zeros(size(row))]));
     Npts      = pccloud.Count;
     targetnum = min(2e4, Npts);
-    pccloud   = pcdownsample(pccloud, 'random', targetnum/Npts);
+    % (repeatable, unlike pcdownsample 'random' without a seed)
+    pccloud   = select(pccloud, sort(getRandomValsFromArray(1:Npts, targetnum)));
     pccloud   = pcdenoise(pccloud, 'NumNeighbors', 100);
     allcoords{islice} = [pccloud.Location(:,1:2), islice * ones(pccloud.Count, 1)];
 end

@@ -5,18 +5,17 @@ function [cpsample, cpatlas] = triageAndMatchClouds(sampcl, atlascl, transinit, 
 %%
 Nsample         = sampcl.Count;
 Natlas          = atlascl.Count;
-rng(1);
 %--------------------------------------------------------------------------
 Nneighatlas  = ceil(Natlas/5e4);
 if Nneighatlas >= 6
-    atlascluse = pcdownsample(atlascl,'nonuniformGrid',Nneighatlas,'PreserveStructure',true);
+    atlascluse = downsampleCloudNonuniform(atlascl, Nneighatlas);
     atlascluse = atlascluse.Location;
 else
     atlascluse = atlascl.Location;
 end
 Nneighsamp = ceil(Nsample/1e4);
 if Nneighsamp >= 6
-    sampcluse = pcdownsample(sampcl,'nonuniformGrid',Nneighsamp,'PreserveStructure',true);
+    sampcluse = downsampleCloudNonuniform(sampcl, Nneighsamp);
     sampcluse = sampcluse.Location;
 else
     sampcluse = sampcl.Location;

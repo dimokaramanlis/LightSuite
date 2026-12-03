@@ -103,8 +103,7 @@ fprintf('Long axis is dimension %d of the sample, moved to last (%s).\n', ...
 %==========================================================================
 % 2. segment the cord
 fprintf('Segmenting the cord... '); tic;
-isamprand           = randperm(numel(regvol), min(2e4, numel(regvol)));
-sampsuse            = regvol(isamprand);
+sampsuse            = getRandomValsFromArray(regvol, 2e4);
 backval             = mode(sampsuse(sampsuse > 0));
 regvol(regvol == 0) = backval;
 

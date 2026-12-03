@@ -54,8 +54,7 @@ for ichannel = 1:opts.Nchans
         end
 
         % we make sure the background is good
-        isamp             = randperm(numel(currim), min(numel(currim), 2e4));
-        vsamp             = currim(isamp);
+        vsamp             = getRandomValsFromArray(currim, 2e4);
         bval              = mode(vsamp(vsamp>0));
         currim(currim==0) = bval;
 

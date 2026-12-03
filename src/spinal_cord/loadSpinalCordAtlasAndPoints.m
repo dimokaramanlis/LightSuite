@@ -42,7 +42,7 @@ for islice = 1:Nslices
     [rr,cc]    = ind2sub(size(avcurr), ipts);
     ptslice    = [cc,rr,islice*ones(size(rr))];
     ptcurr    = pointCloud(ptslice);
-    ptcurr    = pcdownsample(ptcurr, 'nonuniformGridSample', 6);
+    ptcurr    = downsampleCloudNonuniform(ptcurr, 6); % repeatable, unlike pcdownsample
     %======================================================================
     % scurr = single(medfilt2(tv(:,:,islice), [5 5]));
     % tthres = quantile(scurr(avcurr>0),0.5);

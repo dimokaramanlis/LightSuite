@@ -25,7 +25,7 @@ for islice = 1:Nslices
         [rr,cc]        = ind2sub(size(scurr), ipts);
         ptslice        = [cc, rr,  islice*ones(size(rr))];
         ptcurr         = pointCloud(ptslice);
-        ptcurr         = pcdownsample(ptcurr, 'nonuniformGridSample', 12);
+        ptcurr         = downsampleCloudNonuniform(ptcurr, 12); % repeatable, unlike pcdownsample
         ptlist{islice} = ptcurr.Location;    
     end
     % imagesc(scurr>quantile(scurr(igood),0.5))
