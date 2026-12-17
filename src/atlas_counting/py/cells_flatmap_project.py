@@ -327,6 +327,48 @@ def map_batch(v, tab, args):
     return cx, cy, cd, sid[r, best], mapped, fallback & mapped, tear
 
 
+def butterfly_viewmask(cdir):
+    """Cortex silhouette on the butterfly image (2*maxx+1, H), right wing mirrored.
+
+    Returns (viewmask uint8, maxx, px, py, okx) where px/py are the left-wing
+    pixels of view_flat.npy and okx selects those with px < maxx.
+    """
+    view_size = tuple(int(x) for x in np.load(os.path.join(cdir, "view_size.npy")))
+    maxx = view_size[0] - BUTTERFLY_SPACE
+    view_flat = np.load(os.path.join(cdir, "view_flat.npy"))
+    px, py = np.unravel_index(view_flat, view_size)
+    okx = px < maxx
+    vm = np.zeros((2 * maxx + 1, view_size[1]), np.uint8)
+    vm[px[okx], py[okx]] = 1
+    vm[maxx + 1:] = vm[maxx - 1::-1]
+    return vm, maxx, px, py, okx
+
+
+def butterfly_boundaries(resourcedir):
+    """Area outlines of both wings in butterfly px [x y] (0-based), as savemat fields."""
+    try:
+        import ccf_streamlines.projection as ccfproj
+        bf = ccfproj.BoundaryFinder(
+            projected_atlas_file=os.path.join(resourcedir, "flatmap_butterfly.nrrd"),
+            labels_file=os.path.join(resourcedir, "labelDescription_ITKSNAPColor.txt"))
+        names, coords_b, hemi = [], [], []
+        for h, isr in (("left", 0.0), ("right_for_both", 1.0)):
+            bnd = bf.region_boundaries(hemisphere=h,
+                                       view_space_for_other_hemisphere="flatmap_butterfly")
+            for k, val in bnd.items():
+                if np.asarray(val).size == 0:
+                    continue
+                names.append(k)
+                coords_b.append(np.asarray(val, dtype=np.float64))
+                hemi.append(isr)
+        return {"region_names": np.array(names, dtype=object),
+                "region_coords": np.array(coords_b + [None], dtype=object)[:-1],
+                "region_isright": np.asarray(hemi)}
+    except Exception as exc:                          # non-fatal overlay
+        log("(boundaries skipped: %s)" % exc)
+        return {}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--input", required=True, help="input v7 .mat with coords_um (N x 3)")
@@ -412,12 +454,7 @@ def main():
     }
 
     # ---- cortex silhouette (and local layer edges) on the butterfly --------
-    view_flat = np.load(os.path.join(cdir, "view_flat.npy"))
-    px, py = np.unravel_index(view_flat, view_size)
-    okx = px < maxx
-    vm = np.zeros((2 * maxx + 1, view_size[1]), np.uint8)
-    vm[px[okx], py[okx]] = 1
-    vm[maxx + 1:] = vm[maxx - 1::-1]
+    vm, _, px, py, okx = butterfly_viewmask(cdir)
     out["viewmask"] = vm
     if args.layermaps:
         view_k = np.load(os.path.join(cdir, "view_k.npy"))
@@ -430,26 +467,7 @@ def main():
         out["layermaps_um"] = lm
 
     if not args.no_boundaries:
-        try:
-            import ccf_streamlines.projection as ccfproj
-            bf = ccfproj.BoundaryFinder(
-                projected_atlas_file=os.path.join(args.resourcedir, "flatmap_butterfly.nrrd"),
-                labels_file=os.path.join(args.resourcedir, "labelDescription_ITKSNAPColor.txt"))
-            names, coords_b, hemi = [], [], []
-            for h, isr in (("left", 0.0), ("right_for_both", 1.0)):
-                bnd = bf.region_boundaries(hemisphere=h,
-                                           view_space_for_other_hemisphere="flatmap_butterfly")
-                for k, val in bnd.items():
-                    if np.asarray(val).size == 0:
-                        continue
-                    names.append(k)
-                    coords_b.append(np.asarray(val, dtype=np.float64))
-                    hemi.append(isr)
-            out["region_names"] = np.array(names, dtype=object)
-            out["region_coords"] = np.array(coords_b + [None], dtype=object)[:-1]
-            out["region_isright"] = np.asarray(hemi)
-        except Exception as exc:                      # non-fatal overlay
-            log("(boundaries skipped: %s)" % exc)
+        out.update(butterfly_boundaries(args.resourcedir))
 
     savemat(args.output, out, do_compression=True)
     log("wrote %s (%.1f s)" % (args.output, time.time() - t0))
